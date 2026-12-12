@@ -62,8 +62,7 @@ Estimator::Estimator(
       -field.GetOrigin().Y().value(),
       field.GetWidth().value() - field.GetOrigin().Y().value(),
     }),
-  swerve_positions_(swerve_module_positions),
-  odometry_noise_(gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector3{0.05, 0.05, 0.05}))
+  swerve_positions_(swerve_module_positions)
 {
   ISAM2Params params;
   params.findUnusedFactorSlots = true;
@@ -228,11 +227,6 @@ auto Estimator::Print() const -> void
     const auto pos = smoother_.calculateEstimate<gtsam::Point2>(L(id));
     std::println("Floating tag {}: {}", id, pos);
   }
-}
-
-auto Estimator::SetOdometryStdDevs(const double x, const double y, const double theta) -> void
-{
-  odometry_noise_ = gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector3{x, y, theta});
 }
 
 auto Estimator::SetFloatingTagIds(const std::vector<int> floating_tags) -> void
