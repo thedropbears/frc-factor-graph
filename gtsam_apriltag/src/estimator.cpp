@@ -66,7 +66,7 @@ Estimator::Estimator(
   window_size_(window_size.value())
 {
   ISAM2Params params;
-  params.findUnusedFactorSlots = true;
+  params.findUnusedFactorSlots = false;
   // QR factorisation and Dogleg optimisation are the most stable
   // Avoid indeterminate/unconstrained errors from numerical issues
   params.factorization = ISAM2Params::QR;
@@ -110,6 +110,7 @@ auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t
 
   key_timestamps_.clear();
   key_timestamps_.push_back({key_idx_, timestamp, gtsam_pose, Vector3{}});
+  Smooth();
 
   estimated_pose_ = pose;
 }
@@ -122,6 +123,17 @@ auto Estimator::EnforceFieldLimits(const bool enforce) -> void
 auto Estimator::AddObservation(const CornersObservation & obs) -> void
 {
   corners_observations_.push(obs);
+}
+
+auto Estimator::Smooth() -> void
+{
+  smoother_.update(graph_, values_, timestamps_);
+  /*for (size_t i = 0; i < 2; ++i) {  // Optionally perform multiple iSAM2 iterations
+    smoother_.update();
+  }*/
+  timestamps_.clear();
+  graph_.resize(0);
+  values_.clear();
 }
 
 auto Estimator::Update(
@@ -186,17 +198,9 @@ auto Estimator::Update(
   }
 
   // Process any observations now that we have the odom up to date
-  // interpolator_.AddSample(timestamp, previous_odom_);
   ProcessObservations();
 
-  smoother_.update(graph_, values_, timestamps_);
-  /*for (size_t i = 0; i < 2; ++i) {  // Optionally perform multiple iSAM2 iterations
-    smoother_.update();
-  }*/
-
-  timestamps_.clear();
-  graph_.resize(0);
-  values_.clear();
+  Smooth();
 
   const auto prev_pose = smoother_.calculateEstimate<Pose2>(pose_key);
   const auto prev_vel = smoother_.calculateEstimate<Vector3>(vel_key);
@@ -238,20 +242,20 @@ auto Estimator::ProcessObservations() -> void
 
 auto Estimator::ProcessCornersObservations() -> void
 {
-  /*const auto odom_history = interpolator_.GetInternalBuffer();
-
+  const auto earliest_odom = key_timestamps_.front().timestamp;
+  uint64_t key_idx = key_idx_ * 1'000'000;
   while (!corners_observations_.empty()) {
     const auto obs = corners_observations_.front();
     corners_observations_.pop();
 
-    if (obs.timestamp < odom_history.front().first || obs.timestamp > odom_history.back().first) {
-      // If this observation is before our first odom or past our last, then throw it away
+    if (obs.timestamp < earliest_odom) {
+      // If this observation is before our first odom, throw it away
       continue;
     } else {
       const auto base_noise = gtsam::noiseModel::Isotropic::Sigma(2, obs.pixel_uncertainty);
       const auto huber = gtsam::noiseModel::mEstimator::Huber::Create(1.345);
       const auto corner_noise = gtsam::noiseModel::Robust::Create(huber, base_noise);
-      const auto obs_key = ToPoseKey(obs.timestamp);
+      const auto pose_key = X(key_idx);
 
       if (!std::ranges::contains(floating_tags_, obs.tag_id)) {
         // In the middle of our existing graph
@@ -263,7 +267,7 @@ auto Estimator::ProcessCornersObservations() -> void
         for (const auto & [image_corner, field_corner] :
              std::views::zip(obs.corners, ApriltagCorners(*tag))) {
           const auto factor = gtsam::PlanarProjectionFactor1(
-            obs_key, field_corner, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
+            pose_key, field_corner, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
             ToGtsam(obs.camera_calibration), corner_noise);
           graph_.add(factor);
         }
@@ -278,7 +282,7 @@ auto Estimator::ProcessCornersObservations() -> void
         for (const auto & [idx, image_corner] : std::views::enumerate(obs.corners)) {
           const auto corner_key = C(obs.tag_id * 10 + idx);
           const auto factor = gtsam::PlanarProjectionFactor2(
-            obs_key, corner_key, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
+            pose_key, corner_key, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
             ToGtsam(obs.camera_calibration), corner_noise);
           graph_.add(factor);
           timestamps_[corner_key] = obs.timestamp.value();
@@ -298,9 +302,10 @@ auto Estimator::ProcessCornersObservations() -> void
         }
       }
 
-      AddOdomForObservation(obs.timestamp);
+      AddMotionFactor(key_idx, obs.timestamp);
+      key_idx++;
     }
-  }*/
+  }
 }
 
 auto Estimator::AddMotionFactor(const uint64_t key_idx, const wpi::units::second_t timestamp)
@@ -328,5 +333,7 @@ auto Estimator::AddMotionFactor(const uint64_t key_idx, const wpi::units::second
     prev_pose_key, prev_vel_key, pose_key, vel_key, dt, q_psd_diag);
   values_.insert(pose_key, prev->pose.compose(Pose2::Expmap(prev->vel * dt)));
   values_.insert(vel_key, prev->vel);
+  timestamps_[pose_key] = timestamp.value();
+  timestamps_[vel_key] = timestamp.value();
 }
 }  // namespace gtsam_apriltag
