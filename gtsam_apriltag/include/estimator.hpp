@@ -58,7 +58,6 @@ public:
     const std::vector<wpi::math::Translation2d> & swerve_module_positions,
     const wpi::fields::Field & field, wpi::units::second_t window_size = wpi::units::second_t{3.0});
 
-  auto AddObservation(const TagObservation & obs) -> void;
   auto AddObservation(const CornersObservation & obs) -> void;
   auto Update(
     const Rotation2d & imu_delta,
@@ -87,7 +86,6 @@ private:
   gtsam::Values values_;
   gtsam::FixedLagSmoother::KeyTimestampMap timestamps_;
   double window_size_;
-  std::queue<TagObservation> tag_observations_;
   std::queue<CornersObservation> corners_observations_;
   uint64_t key_idx_ = 0;
 
