@@ -68,10 +68,9 @@ public:
   auto Update(
     const Rotation2d & imu_delta,
     const std::vector<wpi::math::SwerveModuleVelocity> & swerve_velocities,
-    const wpi::units::second_t timestamp = wpi::Timer::GetTimestamp()) -> Pose2d;
+    const wpi::units::second_t timestamp = {}) -> Pose2d;
   auto GetPose() const -> Pose2d;
-  auto Reset(const Pose2d &, const wpi::units::second_t timestamp = wpi::Timer::GetTimestamp())
-    -> void;
+  auto Reset(const Pose2d &, const wpi::units::second_t timestamp = {}) -> void;
   auto Print() const -> void;
   auto SetOdometryStdDevs(const double x, const double y, const double theta) -> void;
   auto SetFloatingTagIds(const std::vector<int> floating_tags) -> void;
@@ -96,6 +95,7 @@ private:
   std::queue<TagObservation> tag_observations_;
   std::queue<CornersObservation> corners_observations_;
   gtsam::noiseModel::Diagonal::shared_ptr odometry_noise_;
+  uint64_t key_idx = 0;
 
   std::shared_ptr<gtsam::PlanarGyroParams> imu_params_;
 
