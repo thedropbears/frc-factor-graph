@@ -18,6 +18,8 @@
 
 #pragma once
 
+#include <wpi/math/geometry/Quaternion.hpp>
+#include <wpi/math/geometry/Rotation3d.hpp>
 #include <wpi/math/geometry/Transform3d.hpp>
 #include <wpi/math/geometry/Translation2d.hpp>
 
@@ -103,8 +105,7 @@ struct CornersObservation
     base_to_camera(
       base_to_camera + wpi::math::Transform3d(
                          wpi::math::Translation3d(),
-                         wpi::math::Rotation3d(
-                           Eigen::Matrix3d{{0.0, 0.0, 1.0}, {-1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}}))),
+                         wpi::math::Rotation3d(wpi::math::Quaternion(-0.5, 0.5, -0.5, 0.5)))),
     pixel_uncertainty(pixel_uncertainty)
   {
   }
