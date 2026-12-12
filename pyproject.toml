@@ -7,8 +7,26 @@ requires = [
     "hatch-meson",
     "hatch-robotpy",
     "hatch-nativelib",
+    "pybind11~=3.0.0",
     "wpilib==2027.0.0a8",
     "robotpy-fields==2027.0.0a8",
+    "pyntcore==2027.0.0a8",
+    "robotpy-hal==2027.0.0a8",
+    "robotpy-telemetry==2027.0.0a8",
+    "robotpy-tunables==2027.0.0a8",
+    "robotpy-wpimath==2027.0.0a8",
+    "robotpy-wpiutil==2027.0.0a8",
+    "robotpy-native-wpilib==2027.0.0a8",
+    "robotpy-native-fields==2027.0.0a8",
+    "robotpy-native-wpihal==2027.0.0a8",
+    "robotpy-native-telemetry==2027.0.0a8",
+    "robotpy-native-tunables==2027.0.0a8",
+    "robotpy-native-wpimath==2027.0.0a8",
+    "robotpy-native-wpiutil==2027.0.0a8",
+    "robotpy-native-ntcore==2027.0.0a8",
+    "robotpy-native-wpinet==2027.0.0a8",
+    "robotpy-wpinet==2027.0.0a8",
+    "robotpy-cli>=2027.0.0a1",
 ]
 
 
@@ -82,3 +100,6 @@ includes = [
 [tool.semiwrap.extension_modules."gtsam_apriltag._estimator".headers]
 estimator = "include/estimator.hpp"
 observation = "include/observation.hpp"
+
+[tool.uv]
+prerelease = "allow"
