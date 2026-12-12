@@ -62,7 +62,8 @@ Estimator::Estimator(
       -field.GetOrigin().Y().value(),
       field.GetWidth().value() - field.GetOrigin().Y().value(),
     }),
-  swerve_positions_(swerve_module_positions)
+  swerve_positions_(swerve_module_positions),
+  window_size_(window_size.value())
 {
   ISAM2Params params;
   params.findUnusedFactorSlots = true;
@@ -71,7 +72,7 @@ Estimator::Estimator(
   params.factorization = ISAM2Params::QR;
   params.optimizationParams = ISAM2DoglegParams();
 
-  smoother_ = IncrementalFixedLagSmoother(window_size.value(), params);  // times are in s
+  smoother_ = IncrementalFixedLagSmoother(window_size_, params);  // times are in s
 
   imu_params_ = std::make_shared<PlanarGyroParams>(0.01, 0.01);
 }
@@ -90,13 +91,14 @@ auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t
   has_seen_fixed_tag_ = false;
 
   const gtsam::Vector3 sigmas{0.5, 0.5, 0.5};
-  key_idx = 0;
-  const auto pose_key = X(key_idx);
-  const auto bias_key = B(key_idx);
-  const auto vel_key = V(key_idx);
+  key_idx_ = 0;
+  const auto pose_key = X(key_idx_);
+  const auto bias_key = B(key_idx_);
+  const auto vel_key = V(key_idx_);
 
-  graph_.addPrior(pose_key, ToGtsam(pose), gtsam::noiseModel::Diagonal::Sigmas(sigmas));
-  values_.insert(pose_key, ToGtsam(pose));
+  const auto gtsam_pose = ToGtsam(pose);
+  graph_.addPrior(pose_key, gtsam_pose, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
+  values_.insert(pose_key, gtsam_pose);
   graph_.addPrior(vel_key, Vector3{}, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
   values_.insert(vel_key, Vector3{});
   graph_.addPrior(bias_key, 0.0, Diagonal::Sigmas(Vector1(1)));
@@ -106,10 +108,8 @@ auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t
   timestamps_[vel_key] = timestamp.value();
   timestamps_[bias_key] = timestamp.value();
 
-  prev_pose_key_ = pose_key;
-  prev_vel_key_ = vel_key;
-  prev_bias_key_ = bias_key;
-  prev_update_timestamp_ = timestamp;
+  key_timestamps_.clear();
+  key_timestamps_.push_back({key_idx_, timestamp, gtsam_pose, Vector3{}});
 
   estimated_pose_ = pose;
 }
@@ -141,26 +141,28 @@ auto Estimator::Update(
   }
   // Seems to be weirdness about when a function call used as default value is executed
   const auto timestamp = ts_ == wpi::units::second_t{} ? wpi::Timer::GetTimestamp() : ts_;
-  const auto dt = (timestamp - prev_update_timestamp_).value();
+  const auto dt = (timestamp - key_timestamps_.back().timestamp).value();
 
   // We are tracking robot pose, robot velocity and imu bias
-  key_idx++;
-  const auto pose_key = X(key_idx);
-  const auto vel_key = V(key_idx);
-  const auto bias_key = B(key_idx);
+  key_idx_++;
+  const auto pose_key = X(key_idx_);
+  const auto vel_key = V(key_idx_);
+  const auto bias_key = B(key_idx_);
+  const auto prev_pose_key = X(key_idx_ - 1);
+  const auto prev_vel_key = V(key_idx_ - 1);
+  const auto prev_bias_key = B(key_idx_ - 1);
 
   // First create a factor between the previous pose and velocity and current pose and velocity
-  // q_psd_diag = power spectral density of white noise on body acceleration [ax, ay, alpha]
-  const Vector3 q_psd_diag(2.0, 2.0, 7.0);  // Tune to max expected robot accel^2 / Hz
-  graph_.emplace_shared<gtsam::WnoaMotionFactor<Pose2>>(
-    prev_pose_key_, prev_vel_key_, pose_key, vel_key, dt, q_psd_diag);
+  // Use a function to do it - we do the same thing when we get an observation
+  AddMotionFactor(key_idx_, timestamp);
 
   // Create factors for the IMU reading
   // One is for rotation<->pose, and the other for bias estimation
   const auto imu_delta = ToGtsam(imu_rotation - prev_imu_);
   graph_.add(
-    PlanarGyroFactor::FromRotation(prev_pose_key_, pose_key, bias_key, imu_params_, imu_delta, dt));
-  graph_.add(PlanarGyroBiasFactor(prev_bias_key_, bias_key, imu_params_));
+    PlanarGyroFactor::FromRotation(prev_pose_key, pose_key, bias_key, imu_params_, imu_delta, dt));
+  graph_.add(PlanarGyroBiasFactor(prev_bias_key, bias_key, imu_params_));
+  values_.insert(bias_key, prev_bias_);
 
   // Create factors for the swerve module velocities
   const auto base_wheel_noise = gtsam::noiseModel::Isotropic::Sigma(2, 0.05);  // 0.05 m/s std dev
@@ -177,17 +179,17 @@ auto Estimator::Update(
       gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector2{0.0001, 0.0001}));
   }
 
-  // Add initial values for all new keys
-  values_.insert(pose_key, prev_pose_.compose(Pose2::Expmap(prev_vel_ * dt)));
-  values_.insert(vel_key, prev_vel_);
-  values_.insert(bias_key, prev_bias_);
-
   if (!smoother_.getISAM2().valueExists(pose_key)) {
     // Calculate a between factor for our new odometry
   }
   timestamps_[pose_key] = timestamp.value();
   timestamps_[vel_key] = timestamp.value();
   timestamps_[bias_key] = timestamp.value();
+  // Prune any key-timestamps outside the sliding window
+  while (!key_timestamps_.empty() &&
+         (timestamp - key_timestamps_.front().timestamp).value() > window_size_) {
+    key_timestamps_.pop_front();
+  }
 
   // Process any observations now that we have the odom up to date
   // interpolator_.AddSample(timestamp, previous_odom_);
@@ -202,15 +204,12 @@ auto Estimator::Update(
   graph_.resize(0);
   values_.clear();
 
-  prev_pose_ = smoother_.calculateEstimate<Pose2>(pose_key);
-  prev_pose_key_ = pose_key;
-  prev_vel_ = smoother_.calculateEstimate<Vector3>(vel_key);
-  prev_vel_key_ = vel_key;
+  const auto prev_pose = smoother_.calculateEstimate<Pose2>(pose_key);
+  const auto prev_vel = smoother_.calculateEstimate<Vector3>(vel_key);
+  key_timestamps_.push_back({key_idx_, timestamp, prev_pose, prev_vel});
   prev_bias_ = smoother_.calculateEstimate<double>(bias_key);
-  prev_bias_key_ = bias_key;
   prev_imu_ = imu_rotation;
-  prev_update_timestamp_ = timestamp;
-  estimated_pose_ = ToWpi(prev_pose_);
+  estimated_pose_ = ToWpi(prev_pose);
 
   return GetPose();
 }
@@ -366,25 +365,30 @@ auto Estimator::ProcessCornersObservations() -> void
   }*/
 }
 
-auto Estimator::AddOdomForObservation(wpi::units::second_t timestamp) -> void
+auto Estimator::AddMotionFactor(const uint64_t key_idx, const wpi::units::second_t timestamp)
+  -> void
 {
-  /*const auto obs_key = ToPoseKey(timestamp);
-  const auto odom_history = interpolator_.GetInternalBuffer();
-  if (
-    !std::ranges::contains(values_.keys(), obs_key) && !smoother_.getISAM2().valueExists(obs_key)) {
-    const auto odom = interpolator_.Sample(timestamp);
-    const auto next_sample = std::upper_bound(
-      odom_history.begin(), odom_history.end(), std::pair(timestamp, Pose2d()),
-      [](auto lhs, auto rhs) { return lhs.first < rhs.first; });
-    const auto prev_sample = next_sample - 1;
+  // q_psd_diag = power spectral density of white noise on body acceleration [ax, ay, alpha]
+  const Vector3 q_psd_diag(2.0, 2.0, 7.0);  // Tune to max expected robot accel^2 / Hz
+  const auto pose_key = X(key_idx);
+  const auto vel_key = V(key_idx);
 
-    const auto delta = *odom - prev_sample->second;
-    const auto prev_key = ToPoseKey(prev_sample->first);
-    graph_.add(BetweenFactor<Pose2>(prev_key, obs_key, ToGtsam(delta), odometry_noise_));
-    const auto delta_to_current = odom_history.back().second - *odom;
-    values_.insert(obs_key, ToGtsam(estimated_pose_ + delta_to_current));
-    timestamps_[obs_key] = timestamp.value();
+  // Find the previous entry immediately before this time
+  const auto prev =
+    std::ranges::partition_point(
+      key_timestamps_, [timestamp](const auto kt) { return kt.timestamp <= timestamp; }) -
+    1;
+  if (values_.exists(pose_key) || smoother_.timestamps().contains(pose_key)) {
+    // State and factors already exist for this timestamp
+    return;
   }
-  */
+  const auto prev_pose_key = X(prev->key_idx);
+  const auto prev_vel_key = V(prev->key_idx);
+  const auto dt = (timestamp - prev->timestamp).value();
+
+  graph_.emplace_shared<gtsam::WnoaMotionFactor<Pose2>>(
+    prev_pose_key, prev_vel_key, pose_key, vel_key, dt, q_psd_diag);
+  values_.insert(pose_key, prev->pose.compose(Pose2::Expmap(prev->vel * dt)));
+  values_.insert(vel_key, prev->vel);
 }
 }  // namespace gtsam_apriltag
