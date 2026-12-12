@@ -83,9 +83,6 @@ auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t
   const auto timestamp = ts_ == wpi::units::second_t{} ? wpi::Timer::GetTimestamp() : ts_;
   // Make a new instance of the smoother
   smoother_ = IncrementalFixedLagSmoother(smoother_.smootherLag(), smoother_.params());
-  timestamps_.clear();
-  graph_.resize(0);
-  values_.clear();
 
   initialised_ = true;
   has_seen_fixed_tag_ = false;
@@ -96,21 +93,25 @@ auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t
   const auto bias_key = B(key_idx_);
   const auto vel_key = V(key_idx_);
 
-  const auto gtsam_pose = ToGtsam(pose);
-  graph_.addPrior(pose_key, gtsam_pose, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
-  values_.insert(pose_key, gtsam_pose);
-  graph_.addPrior(vel_key, Vector3{}, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
-  values_.insert(vel_key, Vector3{});
-  graph_.addPrior(bias_key, 0.0, Diagonal::Sigmas(Vector1(1)));
-  values_.insert(bias_key, 0.0);
+  gtsam::NonlinearFactorGraph new_factors;
+  gtsam::Values initial_values;
+  gtsam::FixedLagSmoother::KeyTimestampMap timestamps;
 
-  timestamps_[pose_key] = timestamp.value();
-  timestamps_[vel_key] = timestamp.value();
-  timestamps_[bias_key] = timestamp.value();
+  const auto gtsam_pose = ToGtsam(pose);
+  new_factors.addPrior(pose_key, gtsam_pose, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
+  initial_values.insert(pose_key, gtsam_pose);
+  new_factors.addPrior(vel_key, Vector3{}, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
+  initial_values.insert(vel_key, Vector3{});
+  new_factors.addPrior(bias_key, 0.0, Diagonal::Sigmas(Vector1(1)));
+  initial_values.insert(bias_key, 0.0);
+
+  timestamps[pose_key] = timestamp.value();
+  timestamps[vel_key] = timestamp.value();
+  timestamps[bias_key] = timestamp.value();
 
   key_timestamps_.clear();
   key_timestamps_.push_back({key_idx_, timestamp, gtsam_pose, Vector3{}});
-  Smooth();
+  smoother_.update(new_factors, initial_values, timestamps);
 
   estimated_pose_ = pose;
 }
@@ -123,17 +124,6 @@ auto Estimator::EnforceFieldLimits(const bool enforce) -> void
 auto Estimator::AddObservation(const CornersObservation & obs) -> void
 {
   corners_observations_.push(obs);
-}
-
-auto Estimator::Smooth() -> void
-{
-  smoother_.update(graph_, values_, timestamps_);
-  /*for (size_t i = 0; i < 2; ++i) {  // Optionally perform multiple iSAM2 iterations
-    smoother_.update();
-  }*/
-  timestamps_.clear();
-  graph_.resize(0);
-  values_.clear();
 }
 
 auto Estimator::Update(
@@ -150,6 +140,10 @@ auto Estimator::Update(
   const auto timestamp = ts_ == wpi::units::second_t{} ? wpi::Timer::GetTimestamp() : ts_;
   const auto dt = (timestamp - key_timestamps_.back().timestamp).value();
 
+  gtsam::NonlinearFactorGraph new_factors;
+  gtsam::Values initial_values;
+  gtsam::FixedLagSmoother::KeyTimestampMap timestamps;
+
   // We are tracking robot pose, robot velocity and imu bias
   key_idx_++;
   const auto pose_key = X(key_idx_);
@@ -160,27 +154,27 @@ auto Estimator::Update(
 
   // First create a factor between the previous pose and velocity and current pose and velocity
   // Use a function to do it - we do the same thing when we get an observation
-  AddMotionFactor(key_idx_, timestamp);
+  AddMotionFactor(key_idx_, timestamp, new_factors, initial_values, timestamps);
 
   // Create factors for the IMU reading
   // One is for rotation<->pose, and the other for bias estimation
   const auto imu_delta = ToGtsam(imu_rotation - prev_imu_);
-  graph_.add(
+  new_factors.add(
     PlanarGyroFactor::FromRotation(prev_pose_key, pose_key, bias_key, imu_params_, imu_delta, dt));
-  graph_.add(PlanarGyroBiasFactor(prev_bias_key, bias_key, imu_params_));
-  values_.insert(bias_key, prev_bias_);
+  new_factors.add(PlanarGyroBiasFactor(prev_bias_key, bias_key, imu_params_));
+  initial_values.insert(bias_key, prev_bias_);
 
   // Create factors for the swerve module velocities
   const auto base_wheel_noise = gtsam::noiseModel::Isotropic::Sigma(2, 0.05);  // 0.05 m/s std dev
   const auto robust_wheel_noise = gtsam::noiseModel::Robust::Create(
     gtsam::noiseModel::mEstimator::Huber::Create(1.345), base_wheel_noise);
   for (const auto & [pos, vel] : std::views::zip(swerve_positions_, swerve_velocities)) {
-    graph_.emplace_shared<SwerveModuleVelocityFactor>(
+    new_factors.emplace_shared<SwerveModuleVelocityFactor>(
       vel_key, ToGtsam(pos), ToGtsam(vel), robust_wheel_noise);
   }
   // Add field limits if we are enforcing that too
   if (enforce_field_limits_) {
-    graph_.emplace_shared<Pose2BoundsFactor>(
+    new_factors.emplace_shared<Pose2BoundsFactor>(
       pose_key, field_limits_.x_min, field_limits_.x_max, field_limits_.y_min, field_limits_.y_max,
       gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector2{0.0001, 0.0001}));
   }
@@ -188,9 +182,9 @@ auto Estimator::Update(
   if (!smoother_.getISAM2().valueExists(pose_key)) {
     // Calculate a between factor for our new odometry
   }
-  timestamps_[pose_key] = timestamp.value();
-  timestamps_[vel_key] = timestamp.value();
-  timestamps_[bias_key] = timestamp.value();
+  timestamps[pose_key] = timestamp.value();
+  timestamps[vel_key] = timestamp.value();
+  timestamps[bias_key] = timestamp.value();
   // Prune any key-timestamps outside the sliding window
   while (!key_timestamps_.empty() &&
          (timestamp - key_timestamps_.front().timestamp).value() > window_size_) {
@@ -198,9 +192,12 @@ auto Estimator::Update(
   }
 
   // Process any observations now that we have the odom up to date
-  ProcessObservations();
+  ProcessCornersObservations(new_factors, initial_values, timestamps);
 
-  Smooth();
+  smoother_.update(new_factors, initial_values, timestamps);
+  /*for (size_t i = 0; i < 2; ++i) {  // Optionally perform multiple iSAM2 iterations
+    smoother_.update();
+  }*/
 
   const auto prev_pose = smoother_.calculateEstimate<Pose2>(pose_key);
   const auto prev_vel = smoother_.calculateEstimate<Vector3>(vel_key);
@@ -231,16 +228,9 @@ auto Estimator::SetFloatingTagIds(const std::vector<int> floating_tags) -> void
   floating_tags_ = floating_tags;
 }
 
-auto Estimator::ProcessObservations() -> void
-{
-  // If we don't have at least one factor in the graph we skip adding
-  if (!initialised_) {
-    return;
-  }
-  ProcessCornersObservations();
-}
-
-auto Estimator::ProcessCornersObservations() -> void
+auto Estimator::ProcessCornersObservations(
+  gtsam::NonlinearFactorGraph & new_factors, gtsam::Values & initial_values,
+  gtsam::FixedLagSmoother::KeyTimestampMap & timestamps) -> void
 {
   const auto earliest_odom = key_timestamps_.front().timestamp;
   uint64_t key_idx = key_idx_ * 1'000'000;
@@ -269,7 +259,7 @@ auto Estimator::ProcessCornersObservations() -> void
           const auto factor = gtsam::PlanarProjectionFactor1(
             pose_key, field_corner, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
             ToGtsam(obs.camera_calibration), corner_noise);
-          graph_.add(factor);
+          new_factors.add(factor);
         }
         has_seen_fixed_tag_ = true;
       } else {
@@ -284,8 +274,8 @@ auto Estimator::ProcessCornersObservations() -> void
           const auto factor = gtsam::PlanarProjectionFactor2(
             pose_key, corner_key, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
             ToGtsam(obs.camera_calibration), corner_noise);
-          graph_.add(factor);
-          timestamps_[corner_key] = obs.timestamp.value();
+          new_factors.add(factor);
+          timestamps[corner_key] = obs.timestamp.value();
         }
         if (!seen_floating_tags_.contains(obs.tag_id)) {
           // First time with this tag, so add range factors to constrain the corners
@@ -295,21 +285,23 @@ auto Estimator::ProcessCornersObservations() -> void
             const auto factor = gtsam::RangeFactor<Point3, Point3>(
               c1, c2, wpi::units::inch_t(6.5).value(),
               gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector1{0.001}));
-            graph_.add(factor);
-            values_.insert(c1, Point3());
+            new_factors.add(factor);
+            initial_values.insert(c1, Point3());
           }
           seen_floating_tags_.insert(obs.tag_id);
         }
       }
 
-      AddMotionFactor(key_idx, obs.timestamp);
+      AddMotionFactor(key_idx, obs.timestamp, new_factors, initial_values, timestamps);
       key_idx++;
     }
   }
 }
 
-auto Estimator::AddMotionFactor(const uint64_t key_idx, const wpi::units::second_t timestamp)
-  -> void
+auto Estimator::AddMotionFactor(
+  const uint64_t key_idx, const wpi::units::second_t timestamp,
+  gtsam::NonlinearFactorGraph & new_factors, gtsam::Values & initial_values,
+  gtsam::FixedLagSmoother::KeyTimestampMap & timestamps) -> void
 {
   // q_psd_diag = power spectral density of white noise on body acceleration [ax, ay, alpha]
   const Vector3 q_psd_diag(2.0, 2.0, 7.0);  // Tune to max expected robot accel^2 / Hz
@@ -321,7 +313,7 @@ auto Estimator::AddMotionFactor(const uint64_t key_idx, const wpi::units::second
     std::ranges::partition_point(
       key_timestamps_, [timestamp](const auto kt) { return kt.timestamp <= timestamp; }) -
     1;
-  if (values_.exists(pose_key) || smoother_.timestamps().contains(pose_key)) {
+  if (initial_values.exists(pose_key) || smoother_.timestamps().contains(pose_key)) {
     // State and factors already exist for this timestamp
     return;
   }
@@ -329,11 +321,11 @@ auto Estimator::AddMotionFactor(const uint64_t key_idx, const wpi::units::second
   const auto prev_vel_key = V(prev->key_idx);
   const auto dt = (timestamp - prev->timestamp).value();
 
-  graph_.emplace_shared<gtsam::WnoaMotionFactor<Pose2>>(
+  new_factors.emplace_shared<gtsam::WnoaMotionFactor<Pose2>>(
     prev_pose_key, prev_vel_key, pose_key, vel_key, dt, q_psd_diag);
-  values_.insert(pose_key, prev->pose.compose(Pose2::Expmap(prev->vel * dt)));
-  values_.insert(vel_key, prev->vel);
-  timestamps_[pose_key] = timestamp.value();
-  timestamps_[vel_key] = timestamp.value();
+  initial_values.insert(pose_key, prev->pose.compose(Pose2::Expmap(prev->vel * dt)));
+  initial_values.insert(vel_key, prev->vel);
+  timestamps[pose_key] = timestamp.value();
+  timestamps[vel_key] = timestamp.value();
 }
 }  // namespace gtsam_apriltag
