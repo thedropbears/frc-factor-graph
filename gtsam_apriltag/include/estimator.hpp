@@ -23,7 +23,7 @@
 #include <wpi/fields/Field.hpp>
 #include <wpi/math/geometry/Pose2d.hpp>
 #include <wpi/math/geometry/Transform3d.hpp>
-#include <wpi/math/interpolation/TimeInterpolatableBuffer.hpp>
+#include <wpi/math/kinematics/SwerveModuleVelocity.hpp>
 #include <wpi/system/Timer.hpp>
 
 #include <gtsam/geometry/Cal3DS2.h>
@@ -60,12 +60,14 @@ class Estimator
 {
 public:
   Estimator(
+    const std::vector<wpi::math::Translation2d> & swerve_module_positions,
     const wpi::fields::Field & field, wpi::units::second_t window_size = wpi::units::second_t{3.0});
 
   auto AddObservation(const TagObservation & obs) -> void;
   auto AddObservation(const CornersObservation & obs) -> void;
   auto Update(
-    const Rotation2d & imu_delta, const Twist2d & robot_delta, const double dt,
+    const Rotation2d & imu_delta,
+    const std::vector<wpi::math::SwerveModuleVelocity> & swerve_velocities,
     const wpi::units::second_t timestamp = wpi::Timer::GetTimestamp()) -> Pose2d;
   auto GetPose() const -> Pose2d;
   auto Reset(const Pose2d &, const wpi::units::second_t timestamp = wpi::Timer::GetTimestamp())
@@ -84,11 +86,13 @@ private:
   const wpi::fields::Field field_;
   const FieldLimits field_limits_;
   bool enforce_field_limits_ = true;
+
+  const std::vector<wpi::math::Translation2d> swerve_positions_;
+
   gtsam::IncrementalFixedLagSmoother smoother_;
   gtsam::NonlinearFactorGraph graph_;
   gtsam::Values values_;
   gtsam::FixedLagSmoother::KeyTimestampMap timestamps_;
-  wpi::math::TimeInterpolatableBuffer<Pose2d> interpolator_;
   std::queue<TagObservation> tag_observations_;
   std::queue<CornersObservation> corners_observations_;
   gtsam::noiseModel::Diagonal::shared_ptr odometry_noise_;
@@ -101,9 +105,14 @@ private:
 
   Pose2d estimated_pose_;
 
-  Pose2d previous_odom_;
-  gtsam::Key previous_pose_key_;
-  gtsam::Key previous_bias_key_;
+  wpi::units::second_t prev_update_timestamp_;
+  gtsam::Key prev_pose_key_;
+  gtsam::Pose2 prev_pose_;
+  gtsam::Key prev_vel_key_;
+  gtsam::Vector3 prev_vel_;
+  gtsam::Key prev_bias_key_;
+  double prev_bias_;
+  Rotation2d prev_imu_;
   bool initialised_ = false;
 };
 }  // namespace gtsam_apriltag

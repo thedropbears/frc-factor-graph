@@ -20,15 +20,18 @@
 
 #include "conversion.hpp"
 #include "pose2_bounds_factor.hpp"
+#include "swerve_module_velocity_factor.hpp"
 
 #include <wpi/math/geometry/Pose3d.hpp>
 
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/navigation/PlanarGyroFactor.h>
+#include <gtsam/nonlinear/WnoaFactor.h>
 #include <gtsam/sam/BearingRangeFactor.h>
 #include <gtsam/sam/RangeFactor.h>
 #include <gtsam/slam/KnownLandmarkFactor.h>
+
 #undef GTSAM_THROW_CHEIRALITY_EXCEPTION
 #include <gtsam/slam/PlanarProjectionFactor.h>
 
@@ -46,7 +49,9 @@ using gtsam::symbol_shorthand::L;
 
 namespace gtsam_apriltag
 {
-Estimator::Estimator(const wpi::fields::Field & field, wpi::units::second_t window_size)
+Estimator::Estimator(
+  const std::vector<Translation2d> & swerve_module_positions, const wpi::fields::Field & field,
+  wpi::units::second_t window_size)
 : field_(field),
   field_limits_(
     FieldLimits{
@@ -55,7 +60,7 @@ Estimator::Estimator(const wpi::fields::Field & field, wpi::units::second_t wind
       -field.GetOrigin().Y().value(),
       field.GetWidth().value() - field.GetOrigin().Y().value(),
     }),
-  interpolator_(wpi::math::TimeInterpolatableBuffer<Pose2d>(window_size)),
+  swerve_positions_(swerve_module_positions),
   odometry_noise_(gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector3{0.05, 0.05, 0.05}))
 {
   ISAM2Params params;
@@ -77,7 +82,6 @@ auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t
   timestamps_.clear();
   graph_.resize(0);
   values_.clear();
-  interpolator_.Clear();
 
   initialised_ = true;
   has_seen_fixed_tag_ = false;
@@ -85,19 +89,25 @@ auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t
   const gtsam::Vector3 sigmas{0.5, 0.5, 0.5};
   const auto pose_key = ToPoseKey(timestamp);
   const auto bias_key = ToBiasKey(timestamp);
+  const auto vel_key = ToVelKey(timestamp);
 
   graph_.addPrior(pose_key, ToGtsam(pose), gtsam::noiseModel::Diagonal::Sigmas(sigmas));
   values_.insert(pose_key, ToGtsam(pose));
+  graph_.addPrior(vel_key, Vector3{}, gtsam::noiseModel::Diagonal::Sigmas(sigmas));
+  values_.insert(vel_key, Vector3{});
   graph_.addPrior(bias_key, 0.0, Diagonal::Sigmas(Vector1(1)));
   values_.insert(bias_key, 0.0);
+
   timestamps_[pose_key] = timestamp.value();
+  timestamps_[vel_key] = timestamp.value();
   timestamps_[bias_key] = timestamp.value();
 
-  previous_pose_key_ = pose_key;
-  previous_bias_key_ = bias_key;
+  prev_pose_key_ = pose_key;
+  prev_vel_key_ = vel_key;
+  prev_bias_key_ = bias_key;
+  prev_update_timestamp_ = timestamp;
 
-  previous_odom_ = pose;
-  estimated_pose_ = previous_odom_;
+  estimated_pose_ = pose;
 }
 
 auto Estimator::EnforceFieldLimits(const bool enforce) -> void
@@ -116,45 +126,65 @@ auto Estimator::AddObservation(const CornersObservation & obs) -> void
 }
 
 auto Estimator::Update(
-  const Rotation2d & imu_delta, const Twist2d & robot_delta, const double dt,
+  const Rotation2d & imu_rotation,
+  const std::vector<wpi::math::SwerveModuleVelocity> & swerve_velocities,
   const wpi::units::second_t timestamp) -> Pose2d
 {
-  const auto pose_key = ToPoseKey(timestamp);
-  const auto bias_key = ToBiasKey(timestamp);
-
   // If this is the first update, then we can't add between factors
+  // Initialisation happens in Reset() to give us an initial pose
   if (!initialised_) {
     return GetPose();
   }
+
+  const auto dt = (timestamp - prev_update_timestamp_).value();
+
+  // We are tracking robot pose, robot velocity and imu bias
+  const auto pose_key = ToPoseKey(timestamp);
+  const auto vel_key = ToVelKey(timestamp);
+  const auto bias_key = ToBiasKey(timestamp);
+
+  // First create a factor between the previous pose and velocity and current pose and velocity
+  // q_psd_diag = power spectral density of white noise on body acceleration [ax, ay, alpha]
+  const Vector3 q_psd_diag(2.0, 2.0, 7.0);  // Tune to max expected robot accel^2 / Hz
+  graph_.emplace_shared<gtsam::WnoaMotionFactor<Pose2>>(
+    prev_pose_key_, prev_vel_key_, pose_key, vel_key, dt, q_psd_diag);
+
+  // Create factors for the IMU reading
+  // One is for rotation<->pose, and the other for bias estimation
+  const auto imu_delta = ToGtsam(imu_rotation - prev_imu_);
+  graph_.add(
+    PlanarGyroFactor::FromRotation(prev_pose_key_, pose_key, bias_key, imu_params_, imu_delta, dt));
+  graph_.add(PlanarGyroBiasFactor(prev_bias_key_, bias_key, imu_params_));
+
+  // Create factors for the swerve module velocities
+  const auto base_wheel_noise = gtsam::noiseModel::Isotropic::Sigma(2, 0.05);  // 0.05 m/s std dev
+  const auto robust_wheel_noise = gtsam::noiseModel::Robust::Create(
+    gtsam::noiseModel::mEstimator::Huber::Create(1.345), base_wheel_noise);
+  for (const auto & [pos, vel] : std::views::zip(swerve_positions_, swerve_velocities)) {
+    graph_.emplace_shared<SwerveModuleVelocityFactor>(
+      vel_key, ToGtsam(pos), ToGtsam(vel), robust_wheel_noise);
+  }
+  // Add field limits if we are enforcing that too
+  if (enforce_field_limits_) {
+    graph_.emplace_shared<Pose2BoundsFactor>(
+      pose_key, field_limits_.x_min, field_limits_.x_max, field_limits_.y_min, field_limits_.y_max,
+      gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector2{0.0001, 0.0001}));
+  }
+
+  // Add initial values for all new keys
+  values_.insert(pose_key, prev_pose_.compose(Pose2::Expmap(prev_vel_ * dt)));
+  values_.insert(vel_key, prev_vel_);
+  values_.insert(bias_key, prev_bias_);
+
   if (!smoother_.getISAM2().valueExists(pose_key)) {
     // Calculate a between factor for our new odometry
-    const auto delta =
-      Pose2::Expmap(gtsam::Vector3{robot_delta.dx(), robot_delta.dy(), robot_delta.dtheta()});
-
-    graph_.add(BetweenFactor<Pose2>(previous_pose_key_, pose_key, delta, odometry_noise_));
-
-    graph_.add(
-      PlanarGyroFactor::FromRotation(
-        previous_pose_key_, pose_key, bias_key, imu_params_, ToGtsam(imu_delta), dt));
-    graph_.add(PlanarGyroBiasFactor(previous_bias_key_, bias_key, imu_params_));
-    if (enforce_field_limits_) {
-      graph_.add(Pose2BoundsFactor(
-        pose_key, field_limits_.x_min, field_limits_.x_max, field_limits_.y_min,
-        field_limits_.y_max, gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector2{0.0001, 0.0001})));
-    }
-
-    previous_pose_key_ = pose_key;
-    previous_bias_key_ = bias_key;
-    previous_odom_ = previous_odom_ + robot_delta.Exp();
-
-    values_.insert(pose_key, ToGtsam(GetPose() + robot_delta.Exp()));
-    values_.insert(bias_key, 0.0);
   }
   timestamps_[pose_key] = timestamp.value();
+  timestamps_[vel_key] = timestamp.value();
   timestamps_[bias_key] = timestamp.value();
 
   // Process any observations now that we have the odom up to date
-  interpolator_.AddSample(timestamp, previous_odom_);
+  // interpolator_.AddSample(timestamp, previous_odom_);
   ProcessObservations();
 
   smoother_.update(graph_, values_, timestamps_);
@@ -166,11 +196,15 @@ auto Estimator::Update(
   graph_.resize(0);
   values_.clear();
 
-  if (initialised_) {
-    estimated_pose_ = ToWpi(smoother_.calculateEstimate<gtsam::Pose2>(pose_key));
-  }
-
-  initialised_ = true;
+  prev_pose_ = smoother_.calculateEstimate<Pose2>(pose_key);
+  prev_pose_key_ = pose_key;
+  prev_vel_ = smoother_.calculateEstimate<Vector3>(vel_key);
+  prev_vel_key_ = vel_key;
+  prev_bias_ = smoother_.calculateEstimate<double>(bias_key);
+  prev_bias_key_ = bias_key;
+  prev_imu_ = imu_rotation;
+  prev_update_timestamp_ = timestamp;
+  estimated_pose_ = ToWpi(prev_pose_);
 
   return GetPose();
 }
@@ -211,7 +245,8 @@ auto Estimator::ProcessObservations() -> void
 
 auto Estimator::ProcessTagObservations() -> void
 {
-  const auto odom_history = interpolator_.GetInternalBuffer();
+  /*
+  bearing_range_factornst auto odom_history = interpolator_.GetInternalBuffer();
 
   while (!tag_observations_.empty()) {
     const auto obs = tag_observations_.front();
@@ -260,11 +295,12 @@ auto Estimator::ProcessTagObservations() -> void
       AddOdomForObservation(obs.timestamp);
     }
   }
+  */
 }
 
 auto Estimator::ProcessCornersObservations() -> void
 {
-  const auto odom_history = interpolator_.GetInternalBuffer();
+  /*const auto odom_history = interpolator_.GetInternalBuffer();
 
   while (!corners_observations_.empty()) {
     const auto obs = corners_observations_.front();
@@ -326,12 +362,12 @@ auto Estimator::ProcessCornersObservations() -> void
 
       AddOdomForObservation(obs.timestamp);
     }
-  }
+  }*/
 }
 
 auto Estimator::AddOdomForObservation(wpi::units::second_t timestamp) -> void
 {
-  const auto obs_key = ToPoseKey(timestamp);
+  /*const auto obs_key = ToPoseKey(timestamp);
   const auto odom_history = interpolator_.GetInternalBuffer();
   if (
     !std::ranges::contains(values_.keys(), obs_key) && !smoother_.getISAM2().valueExists(obs_key)) {
@@ -348,5 +384,6 @@ auto Estimator::AddOdomForObservation(wpi::units::second_t timestamp) -> void
     values_.insert(obs_key, ToGtsam(estimated_pose_ + delta_to_current));
     timestamps_[obs_key] = timestamp.value();
   }
+  */
 }
 }  // namespace gtsam_apriltag
