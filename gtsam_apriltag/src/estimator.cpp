@@ -144,7 +144,6 @@ auto Estimator::Update(
   const auto vel_key = V(key_idx_);
   const auto bias_key = B(key_idx_);
   const auto prev_pose_key = X(key_idx_ - 1);
-  const auto prev_vel_key = V(key_idx_ - 1);
   const auto prev_bias_key = B(key_idx_ - 1);
 
   // First create a factor between the previous pose and velocity and current pose and velocity
