@@ -70,6 +70,7 @@ public:
   auto EnforceFieldLimits(const bool enforce) -> void;
 
 private:
+  auto Smooth() -> void;
   auto ProcessObservations() -> void;
   auto ProcessTagObservations() -> void;
   auto ProcessCornersObservations() -> void;
