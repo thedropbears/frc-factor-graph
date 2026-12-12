@@ -72,7 +72,6 @@ public:
   auto GetPose() const -> Pose2d;
   auto Reset(const Pose2d &, const wpi::units::second_t timestamp = {}) -> void;
   auto Print() const -> void;
-  auto SetOdometryStdDevs(const double x, const double y, const double theta) -> void;
   auto SetFloatingTagIds(const std::vector<int> floating_tags) -> void;
   auto EnforceFieldLimits(const bool enforce) -> void;
 
@@ -94,7 +93,6 @@ private:
   gtsam::FixedLagSmoother::KeyTimestampMap timestamps_;
   std::queue<TagObservation> tag_observations_;
   std::queue<CornersObservation> corners_observations_;
-  gtsam::noiseModel::Diagonal::shared_ptr odometry_noise_;
   uint64_t key_idx = 0;
 
   std::shared_ptr<gtsam::PlanarGyroParams> imu_params_;
