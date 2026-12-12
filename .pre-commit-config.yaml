@@ -26,6 +26,6 @@ repos:
     hooks:
     -   id: wpiformat
         name: wpiformat
-        entry: uv run wpiformat
+        entry: wpiformat
         language: python
         pass_filenames: false
