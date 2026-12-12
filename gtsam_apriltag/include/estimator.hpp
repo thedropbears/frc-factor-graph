@@ -70,11 +70,13 @@ public:
   auto EnforceFieldLimits(const bool enforce) -> void;
 
 private:
-  auto Smooth() -> void;
-  auto ProcessObservations() -> void;
-  auto ProcessTagObservations() -> void;
-  auto ProcessCornersObservations() -> void;
-  auto AddMotionFactor(const uint64_t key_idx, const wpi::units::second_t timestamp) -> void;
+  auto ProcessCornersObservations(
+    gtsam::NonlinearFactorGraph & new_factors, gtsam::Values & initial_values,
+    gtsam::FixedLagSmoother::KeyTimestampMap & timestamps) -> void;
+  auto AddMotionFactor(
+    const uint64_t key_idx, const wpi::units::second_t timestamp,
+    gtsam::NonlinearFactorGraph & new_factors, gtsam::Values & initial_values,
+    gtsam::FixedLagSmoother::KeyTimestampMap & timestamps) -> void;
 
   const wpi::fields::Field field_;
   const FieldLimits field_limits_;
@@ -83,9 +85,6 @@ private:
   const std::vector<wpi::math::Translation2d> swerve_positions_;
 
   gtsam::IncrementalFixedLagSmoother smoother_;
-  gtsam::NonlinearFactorGraph graph_;
-  gtsam::Values values_;
-  gtsam::FixedLagSmoother::KeyTimestampMap timestamps_;
   double window_size_;
   std::queue<CornersObservation> corners_observations_;
   uint64_t key_idx_ = 0;
