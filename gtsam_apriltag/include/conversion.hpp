@@ -29,13 +29,9 @@
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Pose3.h>
-#include <gtsam/inference/Symbol.h>
 
 namespace gtsam_apriltag
 {
-using gtsam::symbol_shorthand::B;  // gyro bias
-using gtsam::symbol_shorthand::V;  // drivetrain velocity
-using gtsam::symbol_shorthand::X;  // drivetrain pose
 
 inline auto ToWpi(const gtsam::Pose2 & pose) -> wpi::math::Pose2d
 {
@@ -88,18 +84,6 @@ inline auto ToGtsam(const wpi::math::SwerveModuleVelocity & swerve_vel) -> gtsam
   return gtsam::Vector2{
     swerve_vel.angle.Cos() * swerve_vel.velocity.value(),
     swerve_vel.angle.Sin() * swerve_vel.velocity.value()};
-}
-inline auto ToBiasKey(const wpi::units::second_t timestamp)
-{
-  return B(static_cast<uint64_t>(timestamp.value() * 1e6));
-}
-inline auto ToVelKey(const wpi::units::second_t timestamp)
-{
-  return V(static_cast<uint64_t>(timestamp.value() * 1e6));
-}
-inline auto ToPoseKey(const wpi::units::second_t timestamp)
-{
-  return X(static_cast<uint64_t>(timestamp.value() * 1e6));
 }
 inline auto ApriltagCorners(const wpi::math::Pose3d & pose) -> std::array<gtsam::Point3, 4>
 {

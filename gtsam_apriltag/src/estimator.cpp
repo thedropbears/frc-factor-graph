@@ -43,9 +43,11 @@
 
 using namespace gtsam;
 using namespace wpi::math;
-using gtsam::symbol_shorthand::B;
-using gtsam::symbol_shorthand::C;
-using gtsam::symbol_shorthand::L;
+using gtsam::symbol_shorthand::B;  // gyro bias
+using gtsam::symbol_shorthand::C;  // corner
+using gtsam::symbol_shorthand::L;  // landmark
+using gtsam::symbol_shorthand::V;  // drivetrain velocity
+using gtsam::symbol_shorthand::X;  // drivetrain pose
 
 namespace gtsam_apriltag
 {
@@ -75,8 +77,10 @@ Estimator::Estimator(
   imu_params_ = std::make_shared<PlanarGyroParams>(0.01, 0.01);
 }
 
-auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t timestamp) -> void
+auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t ts_) -> void
 {
+  // Seems to be weirdness about when a function call used as default value is executed
+  const auto timestamp = ts_ == wpi::units::second_t{} ? wpi::Timer::GetTimestamp() : ts_;
   // Make a new instance of the smoother
   smoother_ = IncrementalFixedLagSmoother(smoother_.smootherLag(), smoother_.params());
   timestamps_.clear();
@@ -87,9 +91,10 @@ auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t
   has_seen_fixed_tag_ = false;
 
   const gtsam::Vector3 sigmas{0.5, 0.5, 0.5};
-  const auto pose_key = ToPoseKey(timestamp);
-  const auto bias_key = ToBiasKey(timestamp);
-  const auto vel_key = ToVelKey(timestamp);
+  key_idx = 0;
+  const auto pose_key = X(key_idx);
+  const auto bias_key = B(key_idx);
+  const auto vel_key = V(key_idx);
 
   graph_.addPrior(pose_key, ToGtsam(pose), gtsam::noiseModel::Diagonal::Sigmas(sigmas));
   values_.insert(pose_key, ToGtsam(pose));
@@ -128,20 +133,22 @@ auto Estimator::AddObservation(const CornersObservation & obs) -> void
 auto Estimator::Update(
   const Rotation2d & imu_rotation,
   const std::vector<wpi::math::SwerveModuleVelocity> & swerve_velocities,
-  const wpi::units::second_t timestamp) -> Pose2d
+  const wpi::units::second_t ts_) -> Pose2d
 {
   // If this is the first update, then we can't add between factors
   // Initialisation happens in Reset() to give us an initial pose
   if (!initialised_) {
     return GetPose();
   }
-
+  // Seems to be weirdness about when a function call used as default value is executed
+  const auto timestamp = ts_ == wpi::units::second_t{} ? wpi::Timer::GetTimestamp() : ts_;
   const auto dt = (timestamp - prev_update_timestamp_).value();
 
   // We are tracking robot pose, robot velocity and imu bias
-  const auto pose_key = ToPoseKey(timestamp);
-  const auto vel_key = ToVelKey(timestamp);
-  const auto bias_key = ToBiasKey(timestamp);
+  key_idx++;
+  const auto pose_key = X(key_idx);
+  const auto vel_key = V(key_idx);
+  const auto bias_key = B(key_idx);
 
   // First create a factor between the previous pose and velocity and current pose and velocity
   // q_psd_diag = power spectral density of white noise on body acceleration [ax, ay, alpha]
