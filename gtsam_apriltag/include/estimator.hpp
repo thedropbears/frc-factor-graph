@@ -18,6 +18,8 @@
 
 #pragma once
 
+#include "field_limits.hpp"
+#include "key_timestamp.hpp"
 #include "observation.hpp"
 
 #include <wpi/fields/Field.hpp>
@@ -37,6 +39,7 @@
 #include <gtsam/slam/KnownLandmarkFactor.h>
 
 #include <array>
+#include <deque>
 #include <memory>
 #include <queue>
 #include <set>
@@ -47,14 +50,6 @@ namespace gtsam_apriltag
 using wpi::math::Pose2d;
 using wpi::math::Rotation2d;
 using wpi::math::Twist2d;
-
-struct FieldLimits
-{
-  double x_min;
-  double x_max;
-  double y_min;
-  double y_max;
-};
 
 class Estimator
 {
@@ -79,7 +74,7 @@ private:
   auto ProcessObservations() -> void;
   auto ProcessTagObservations() -> void;
   auto ProcessCornersObservations() -> void;
-  auto AddOdomForObservation(wpi::units::second_t timestamp) -> void;
+  auto AddMotionFactor(const uint64_t key_idx, const wpi::units::second_t timestamp) -> void;
 
   const wpi::fields::Field field_;
   const FieldLimits field_limits_;
@@ -91,9 +86,10 @@ private:
   gtsam::NonlinearFactorGraph graph_;
   gtsam::Values values_;
   gtsam::FixedLagSmoother::KeyTimestampMap timestamps_;
+  double window_size_;
   std::queue<TagObservation> tag_observations_;
   std::queue<CornersObservation> corners_observations_;
-  uint64_t key_idx = 0;
+  uint64_t key_idx_ = 0;
 
   std::shared_ptr<gtsam::PlanarGyroParams> imu_params_;
 
@@ -103,12 +99,7 @@ private:
 
   Pose2d estimated_pose_;
 
-  wpi::units::second_t prev_update_timestamp_;
-  gtsam::Key prev_pose_key_;
-  gtsam::Pose2 prev_pose_;
-  gtsam::Key prev_vel_key_;
-  gtsam::Vector3 prev_vel_;
-  gtsam::Key prev_bias_key_;
+  std::deque<KeyTimestamp> key_timestamps_;
   double prev_bias_;
   Rotation2d prev_imu_;
   bool initialised_ = false;

@@ -11,6 +11,4 @@ classes:
       Print:
       Reset:
       SetFloatingTagIds:
-      SetOdometryStdDevs:
       Update:
-  gtsam_apriltag::FieldLimits:
