@@ -119,11 +119,6 @@ auto Estimator::EnforceFieldLimits(const bool enforce) -> void
   enforce_field_limits_ = enforce;
 }
 
-auto Estimator::AddObservation(const TagObservation & obs) -> void
-{
-  tag_observations_.push(obs);
-}
-
 auto Estimator::AddObservation(const CornersObservation & obs) -> void
 {
   corners_observations_.push(obs);
@@ -239,63 +234,7 @@ auto Estimator::ProcessObservations() -> void
   if (!initialised_) {
     return;
   }
-  ProcessTagObservations();
   ProcessCornersObservations();
-}
-
-auto Estimator::ProcessTagObservations() -> void
-{
-  /*
-  bearing_range_factornst auto odom_history = interpolator_.GetInternalBuffer();
-
-  while (!tag_observations_.empty()) {
-    const auto obs = tag_observations_.front();
-    tag_observations_.pop();
-
-    if (obs.timestamp < odom_history.front().first || obs.timestamp > odom_history.back().first) {
-      // If this observation is before our first odom or past our last, then throw it away
-      continue;
-    } else {
-      // In the middle of our existing graph
-      const auto base_to_tag = obs.base_to_camera + obs.camera_to_tag;  // TODO Check ordering
-      const auto obs_key = ToPoseKey(obs.timestamp);
-
-      const auto landmark_key = L(obs.tag_id);
-      const auto trans = base_to_tag.Translation().ToTranslation2d();
-      const auto range = trans.Norm().value();
-      const auto bearing = gtsam::Rot2::atan2(trans.Y().value(), trans.X().value());
-
-      const auto noise = gtsam::noiseModel::Diagonal::Sigmas(
-        gtsam::Vector2{obs.bearing_uncertainty.value(), obs.range_uncertainty.value()});
-      const auto bearing_range_factor =
-        BearingRangeFactor<Pose2, Point2>(obs_key, landmark_key, bearing, range, noise);
-      graph_.add(bearing_range_factor);
-      if (
-        !std::ranges::contains(values_.keys(), landmark_key) &&
-        !smoother_.getISAM2().valueExists(landmark_key)) {
-        values_.insert(landmark_key, Point2());
-      }
-      timestamps_[landmark_key] = obs.timestamp.value();
-
-      if (!std::ranges::contains(floating_tags_, obs.tag_id)) {
-        const auto tag = field_.GetTagPose(obs.tag_id);
-        if (!tag) {
-          continue;
-        }
-
-        graph_.addPrior(
-          landmark_key, Point2(tag->X().value(), tag->Y().value()),
-          gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector2{0.0001, 0.0001}));
-        if (
-          !std::ranges::contains(values_.keys(), landmark_key) &&
-          !smoother_.getISAM2().valueExists(landmark_key)) {
-          values_.insert(landmark_key, Point2(tag->X().value(), tag->Y().value()));
-        }
-      }
-      AddOdomForObservation(obs.timestamp);
-    }
-  }
-  */
 }
 
 auto Estimator::ProcessCornersObservations() -> void

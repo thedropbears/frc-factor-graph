@@ -59,30 +59,6 @@ struct CameraCalibration
   }
 };
 
-struct TagObservation
-{
-  wpi::units::second_t timestamp;
-  int tag_id;
-  wpi::math::Transform3d camera_to_tag;
-  wpi::math::Transform3d base_to_camera;
-  wpi::units::radian_t bearing_uncertainty;
-  wpi::units::meter_t range_uncertainty;
-
-  TagObservation(
-    wpi::units::second_t timestamp, int tag_id, wpi::math::Transform3d camera_to_tag,
-    wpi::math::Transform3d base_to_camera,
-    wpi::units::radian_t bearing_uncertainty = wpi::units::radian_t{0.05},
-    wpi::units::meter_t range_uncertainty = wpi::units::meter_t{0.05})
-  : timestamp(timestamp),
-    tag_id(tag_id),
-    camera_to_tag(camera_to_tag),
-    base_to_camera(base_to_camera),
-    bearing_uncertainty(bearing_uncertainty),
-    range_uncertainty(range_uncertainty)
-  {
-  }
-};
-
 struct CornersObservation
 {
   wpi::units::second_t timestamp;
