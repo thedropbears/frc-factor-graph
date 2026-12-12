@@ -24,6 +24,7 @@
 #include <wpi/math/geometry/Pose2d.hpp>
 #include <wpi/math/geometry/Transform3d.hpp>
 #include <wpi/math/interpolation/TimeInterpolatableBuffer.hpp>
+#include <wpi/system/Timer.hpp>
 
 #include <gtsam/geometry/Cal3DS2.h>
 #include <gtsam/geometry/Pose2.h>
@@ -65,9 +66,10 @@ public:
   auto AddObservation(const CornersObservation & obs) -> void;
   auto Update(
     const Rotation2d & imu_delta, const Twist2d & robot_delta, const double dt,
-    const wpi::units::second_t timestamp = {}) -> Pose2d;
+    const wpi::units::second_t timestamp = wpi::Timer::GetTimestamp()) -> Pose2d;
   auto GetPose() const -> Pose2d;
-  auto Reset() -> void;
+  auto Reset(const Pose2d &, const wpi::units::second_t timestamp = wpi::Timer::GetTimestamp())
+    -> void;
   auto Print() const -> void;
   auto SetOdometryStdDevs(const double x, const double y, const double theta) -> void;
   auto SetFloatingTagIds(const std::vector<int> floating_tags) -> void;

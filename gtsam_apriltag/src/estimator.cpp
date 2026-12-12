@@ -24,6 +24,7 @@
 #include <wpi/math/geometry/Pose3d.hpp>
 
 #include <gtsam/geometry/Point2.h>
+#include <gtsam/linear/NoiseModel.h>
 #include <gtsam/navigation/PlanarGyroFactor.h>
 #include <gtsam/sam/BearingRangeFactor.h>
 #include <gtsam/sam/RangeFactor.h>
@@ -69,12 +70,34 @@ Estimator::Estimator(const wpi::fields::Field & field, wpi::units::second_t wind
   imu_params_ = std::make_shared<PlanarGyroParams>(0.01, 0.01);
 }
 
-auto Estimator::Reset() -> void
+auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t timestamp) -> void
 {
   // Make a new instance of the smoother
   smoother_ = IncrementalFixedLagSmoother(smoother_.smootherLag(), smoother_.params());
-  initialised_ = false;
+  timestamps_.clear();
+  graph_.resize(0);
+  values_.clear();
+  interpolator_.Clear();
+
+  initialised_ = true;
   has_seen_fixed_tag_ = false;
+
+  const gtsam::Vector3 sigmas{0.5, 0.5, 0.5};
+  const auto pose_key = ToPoseKey(timestamp);
+  const auto bias_key = ToBiasKey(timestamp);
+
+  graph_.addPrior(pose_key, ToGtsam(pose), gtsam::noiseModel::Diagonal::Sigmas(sigmas));
+  values_.insert(pose_key, ToGtsam(pose));
+  graph_.addPrior(bias_key, 0.0, Diagonal::Sigmas(Vector1(1)));
+  values_.insert(bias_key, 0.0);
+  timestamps_[pose_key] = timestamp.value();
+  timestamps_[bias_key] = timestamp.value();
+
+  previous_pose_key_ = pose_key;
+  previous_bias_key_ = bias_key;
+
+  previous_odom_ = pose;
+  estimated_pose_ = previous_odom_;
 }
 
 auto Estimator::EnforceFieldLimits(const bool enforce) -> void
@@ -101,19 +124,9 @@ auto Estimator::Update(
 
   // If this is the first update, then we can't add between factors
   if (!initialised_) {
-    // Big uncertainty for first observation - then correct with tags
-    gtsam::Vector3 sigmas{30.0, 30.0, 1.5};
-
-    graph_.addPrior(pose_key, Pose2(), gtsam::noiseModel::Diagonal::Sigmas(sigmas));
-    values_.insert(pose_key, gtsam::Pose2());
-    graph_.addPrior(bias_key, 0.0, Diagonal::Sigmas(Vector1(1)));
-    values_.insert(bias_key, 0.0);
-    previous_pose_key_ = pose_key;
-    previous_bias_key_ = bias_key;
-
-    previous_odom_ = wpi::math::Pose2d();
-    estimated_pose_ = previous_odom_;
-  } else if (!smoother_.getISAM2().valueExists(pose_key)) {
+    return GetPose();
+  }
+  if (!smoother_.getISAM2().valueExists(pose_key)) {
     // Calculate a between factor for our new odometry
     const auto delta =
       Pose2::Expmap(gtsam::Vector3{robot_delta.dx(), robot_delta.dy(), robot_delta.dtheta()});
@@ -261,8 +274,9 @@ auto Estimator::ProcessCornersObservations() -> void
       // If this observation is before our first odom or past our last, then throw it away
       continue;
     } else {
-      const auto corner_noise = gtsam::noiseModel::Diagonal::Sigmas(
-        gtsam::Vector2{obs.pixel_uncertainty, obs.pixel_uncertainty});
+      const auto base_noise = gtsam::noiseModel::Isotropic::Sigma(2, obs.pixel_uncertainty);
+      const auto huber = gtsam::noiseModel::mEstimator::Huber::Create(1.345);
+      const auto corner_noise = gtsam::noiseModel::Robust::Create(huber, base_noise);
       const auto obs_key = ToPoseKey(obs.timestamp);
 
       if (!std::ranges::contains(floating_tags_, obs.tag_id)) {
