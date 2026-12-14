@@ -25,7 +25,7 @@
 
 #include <array>
 
-namespace gtsam_apriltag
+namespace frc_factor_graph
 {
 struct CameraCalibration
 {
@@ -86,4 +86,4 @@ struct CornersObservation
   {
   }
 };
-}  // namespace gtsam_apriltag
+}  // namespace frc_factor_graph

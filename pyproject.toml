@@ -30,9 +30,9 @@ requires = [
 
 
 [project]
-name = "gtsam-apriltag"
+name = "frc-factor-graph"
 dynamic = ["version"]
-description = "GTSAM based AprilTag localisation for RobotPy"
+description = "GTSAM based factor graphs for FRC"
 license = "BSD-3-Clause"
 dependencies = [
     "wpilib==2027.0.0a8",
@@ -43,17 +43,17 @@ name = "FRC Team 4774 and 1880"
 email = "enquiries@thedropbears.org.au"
 
 [project.urls]
-"Source code" = "https://github.com/thedropbears/gtsam-apriltag"
+"Source code" = "https://github.com/thedropbears/frc-factor-graph"
 
 
 [tool.hatch.version]
 source = "vcs"
 
 [tool.hatch.build.hooks.vcs]
-version-file = "gtsam_apriltag/version.py"
+version-file = "frc_factor_graph/version.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["gtsam_apriltag"]
+packages = ["frc_factor_graph"]
 
 [[tool.hatch.build.hooks.robotpy.maven_lib_download]]
 artifact_id = "gtsam-cpp"
@@ -75,7 +75,7 @@ extract_to = "gtsam"
 
 
 [tool.semiwrap]
-update_init = ["gtsam_apriltag gtsam_apriltag._estimator"]
+update_init = ["frc_factor_graph frc_factor_graph._swerve_estimator"]
 #scan_headers_ignore = []
 
 [tool.semiwrap.name_transform]
@@ -83,8 +83,8 @@ default = "snake_case"
 enum_value = "CAPS_CASE"
 known_words = []
 
-[tool.semiwrap.extension_modules."gtsam_apriltag._estimator"]
-name = "estimator"
+[tool.semiwrap.extension_modules."frc_factor_graph._swerve_estimator"]
+name = "swerve_estimator"
 
 depends = [
     "wpilib",
@@ -96,8 +96,8 @@ includes = [
     "gtsam/include",
 ]
 
-[tool.semiwrap.extension_modules."gtsam_apriltag._estimator".headers]
-estimator = "include/estimator.hpp"
+[tool.semiwrap.extension_modules."frc_factor_graph._swerve_estimator".headers]
+swerve_estimator = "include/swerve_estimator.hpp"
 observation = "include/observation.hpp"
 
 [tool.uv]

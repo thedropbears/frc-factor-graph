@@ -1,9 +1,9 @@
 ---
 
 classes:
-  gtsam_apriltag::Estimator:
+  frc_factor_graph::SwerveDrivePoseEstimator:
     methods:
-      Estimator:
+      SwerveDrivePoseEstimator:
       AddObservation:
       AddCornersObservation:
       EnforceFieldLimits:

@@ -21,7 +21,7 @@
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/nonlinear/NoiseModelFactorN.h>
 
-namespace gtsam_apriltag
+namespace frc_factor_graph
 {
 class Pose2BoundsFactor : public gtsam::NoiseModelFactorT<gtsam::Vector, gtsam::Pose2>
 {
@@ -71,4 +71,4 @@ public:
 private:
   double min_x_, max_x_, min_y_, max_y_;
 };
-}  // namespace gtsam_apriltag
+}  // namespace frc_factor_graph

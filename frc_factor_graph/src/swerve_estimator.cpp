@@ -16,7 +16,7 @@
  * endorse or promote products derived from this software without specific prior written permission.
  */
 
-#include "estimator.hpp"
+#include "swerve_estimator.hpp"
 
 #include "conversion.hpp"
 #include "pose2_bounds_factor.hpp"
@@ -49,9 +49,9 @@ using gtsam::symbol_shorthand::L;  // landmark
 using gtsam::symbol_shorthand::V;  // drivetrain velocity
 using gtsam::symbol_shorthand::X;  // drivetrain pose
 
-namespace gtsam_apriltag
+namespace frc_factor_graph
 {
-Estimator::Estimator(
+SwerveDrivePoseEstimator::SwerveDrivePoseEstimator(
   const std::vector<Translation2d> & swerve_module_positions, const wpi::fields::Field & field,
   wpi::units::second_t window_size)
 : field_(field),
@@ -77,7 +77,8 @@ Estimator::Estimator(
   imu_params_ = std::make_shared<PlanarGyroParams>(0.01, 0.01);
 }
 
-auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t ts_) -> void
+auto SwerveDrivePoseEstimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t ts_)
+  -> void
 {
   // Seems to be weirdness about when a function call used as default value is executed
   const auto timestamp = ts_ == wpi::units::second_t{} ? wpi::Timer::GetTimestamp() : ts_;
@@ -116,17 +117,17 @@ auto Estimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t
   estimated_pose_ = pose;
 }
 
-auto Estimator::EnforceFieldLimits(const bool enforce) -> void
+auto SwerveDrivePoseEstimator::EnforceFieldLimits(const bool enforce) -> void
 {
   enforce_field_limits_ = enforce;
 }
 
-auto Estimator::AddObservation(const CornersObservation & obs) -> void
+auto SwerveDrivePoseEstimator::AddObservation(const CornersObservation & obs) -> void
 {
   corners_observations_.push(obs);
 }
 
-auto Estimator::Update(
+auto SwerveDrivePoseEstimator::Update(
   const Rotation2d & imu_rotation,
   const std::vector<wpi::math::SwerveModuleVelocity> & swerve_velocities,
   const wpi::units::second_t ts_) -> Pose2d
@@ -209,12 +210,12 @@ auto Estimator::Update(
   return GetPose();
 }
 
-auto Estimator::GetPose() const -> Pose2d
+auto SwerveDrivePoseEstimator::GetPose() const -> Pose2d
 {
   return estimated_pose_;
 }
 
-auto Estimator::Print() const -> void
+auto SwerveDrivePoseEstimator::Print() const -> void
 {
   smoother_.getFactors().print();
   for (const auto id : floating_tags_) {
@@ -223,12 +224,12 @@ auto Estimator::Print() const -> void
   }
 }
 
-auto Estimator::SetFloatingTagIds(const std::vector<int> floating_tags) -> void
+auto SwerveDrivePoseEstimator::SetFloatingTagIds(const std::vector<int> floating_tags) -> void
 {
   floating_tags_ = floating_tags;
 }
 
-auto Estimator::ProcessCornersObservations(
+auto SwerveDrivePoseEstimator::ProcessCornersObservations(
   gtsam::NonlinearFactorGraph & new_factors, gtsam::Values & initial_values,
   gtsam::FixedLagSmoother::KeyTimestampMap & timestamps) -> void
 {
@@ -298,7 +299,7 @@ auto Estimator::ProcessCornersObservations(
   }
 }
 
-auto Estimator::AddMotionFactor(
+auto SwerveDrivePoseEstimator::AddMotionFactor(
   const uint64_t key_idx, const wpi::units::second_t timestamp,
   gtsam::NonlinearFactorGraph & new_factors, gtsam::Values & initial_values,
   gtsam::FixedLagSmoother::KeyTimestampMap & timestamps) -> void
@@ -328,4 +329,4 @@ auto Estimator::AddMotionFactor(
   timestamps[pose_key] = timestamp.value();
   timestamps[vel_key] = timestamp.value();
 }
-}  // namespace gtsam_apriltag
+}  // namespace frc_factor_graph

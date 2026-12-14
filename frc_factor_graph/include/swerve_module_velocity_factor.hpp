@@ -22,7 +22,7 @@
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 
-namespace gtsam_apriltag
+namespace frc_factor_graph
 {
 // Unary factor relating body-frame twist V(k) = [vx_body, vy_body, omega]
 // to a single swerve module's measured body-frame velocity [vx_mod, vy_mod].
@@ -64,4 +64,4 @@ private:
   gtsam::Vector2 measured_;
 };
 
-}  // namespace gtsam_apriltag
+}  // namespace frc_factor_graph
