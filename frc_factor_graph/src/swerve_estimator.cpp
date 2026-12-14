@@ -233,6 +233,7 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
 {
   const auto earliest_odom = key_timestamps_.front().timestamp;
   uint64_t key_idx = key_idx_ * 1'000'000;
+
   while (!corners_observations_.empty()) {
     const auto obs = corners_observations_.front();
     corners_observations_.pop();
@@ -240,60 +241,72 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
     if (obs.timestamp < earliest_odom) {
       // If this observation is before our first odom, throw it away
       continue;
+    }
+
+    auto pose_key = X(key_idx);
+    // Check if we have already added a motion factor for this timestamp
+    auto it = std::ranges::find_if(timestamps, [obs](const auto & entry) {
+      const auto & [key, ts] = entry;
+      // An exact match on the timestamp is okay because an observation
+      // with multiple tags will have the exact same timestamp
+      return ts == obs.timestamp.value() && gtsam::symbolChr(key) == 'x';
+    });
+    if (it != timestamps.end()) {
+      pose_key = it->first;
     } else {
-      const auto base_noise = gtsam::noiseModel::Isotropic::Sigma(2, obs.pixel_uncertainty);
-      const auto huber = gtsam::noiseModel::mEstimator::Huber::Create(1.345);
-      const auto corner_noise = gtsam::noiseModel::Robust::Create(huber, base_noise);
-      const auto pose_key = X(key_idx);
+      AddMotionFactor(key_idx, obs.timestamp, new_factors, initial_values, timestamps);
+    }
 
-      if (!std::ranges::contains(floating_tags_, obs.tag_id)) {
-        // In the middle of our existing graph
-        const auto tag = field_.GetTagPose(obs.tag_id);
-        if (!tag) {
-          continue;
-        }
+    const auto base_noise = gtsam::noiseModel::Isotropic::Sigma(2, obs.pixel_uncertainty);
+    const auto huber = gtsam::noiseModel::mEstimator::Huber::Create(1.345);
+    const auto corner_noise = gtsam::noiseModel::Robust::Create(huber, base_noise);
 
-        for (const auto & [image_corner, field_corner] :
-             std::views::zip(obs.corners, ApriltagCorners(*tag))) {
-          const auto factor = gtsam::PlanarProjectionFactor1(
-            pose_key, field_corner, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
-            ToGtsam(obs.camera_calibration), corner_noise);
-          new_factors.add(factor);
-        }
-        has_seen_fixed_tag_ = true;
-      } else {
-        // Floating tag
-        // Don't add unless we have seen a fixed tag first, otherwise
-        // the result will be unconstrained
-        if (!has_seen_fixed_tag_) {
-          continue;
-        }
-        for (const auto & [idx, image_corner] : std::views::enumerate(obs.corners)) {
-          const auto corner_key = C(obs.tag_id * 10 + idx);
-          const auto factor = gtsam::PlanarProjectionFactor2(
-            pose_key, corner_key, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
-            ToGtsam(obs.camera_calibration), corner_noise);
-          new_factors.add(factor);
-          timestamps[corner_key] = obs.timestamp.value();
-        }
-        if (!seen_floating_tags_.contains(obs.tag_id)) {
-          // First time with this tag, so add range factors to constrain the corners
-          for (auto i = 0; i < 4; i++) {
-            const auto c1 = C(obs.tag_id * 10 + i);
-            const auto c2 = C(obs.tag_id * 10 + (i + 1) % 4);
-            const auto factor = gtsam::RangeFactor<Point3, Point3>(
-              c1, c2, wpi::units::inch_t(6.5).value(),
-              gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector1{0.001}));
-            new_factors.add(factor);
-            initial_values.insert(c1, Point3());
-          }
-          seen_floating_tags_.insert(obs.tag_id);
-        }
+    if (!std::ranges::contains(floating_tags_, obs.tag_id)) {
+      // Fixed tag
+      const auto tag = field_.GetTagPose(obs.tag_id);
+      if (!tag) {
+        continue;
       }
 
-      AddMotionFactor(key_idx, obs.timestamp, new_factors, initial_values, timestamps);
-      key_idx++;
+      for (const auto & [image_corner, field_corner] :
+           std::views::zip(obs.corners, ApriltagCorners(*tag))) {
+        const auto factor = gtsam::PlanarProjectionFactor1(
+          pose_key, field_corner, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
+          ToGtsam(obs.camera_calibration), corner_noise);
+        new_factors.add(factor);
+      }
+      has_seen_fixed_tag_ = true;
+    } else {
+      // Floating tag
+      // Don't add unless we have seen a fixed tag first, otherwise
+      // the result will be unconstrained
+      if (!has_seen_fixed_tag_) {
+        continue;
+      }
+      for (const auto & [idx, image_corner] : std::views::enumerate(obs.corners)) {
+        const auto corner_key = C(obs.tag_id * 10 + idx);
+        const auto factor = gtsam::PlanarProjectionFactor2(
+          pose_key, corner_key, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
+          ToGtsam(obs.camera_calibration), corner_noise);
+        new_factors.add(factor);
+        timestamps[corner_key] = obs.timestamp.value();
+      }
+      if (!seen_floating_tags_.contains(obs.tag_id)) {
+        // First time with this tag, so add range factors to constrain the corners
+        for (auto i = 0; i < 4; i++) {
+          const auto c1 = C(obs.tag_id * 10 + i);
+          const auto c2 = C(obs.tag_id * 10 + (i + 1) % 4);
+          const auto factor = gtsam::RangeFactor<Point3, Point3>(
+            c1, c2, wpi::units::inch_t(6.5).value(),
+            gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector1{0.001}));
+          new_factors.add(factor);
+          initial_values.insert(c1, Point3());
+        }
+        seen_floating_tags_.insert(obs.tag_id);
+      }
     }
+
+    key_idx++;
   }
 }
 
