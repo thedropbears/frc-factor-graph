@@ -30,7 +30,7 @@
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Pose3.h>
 
-namespace gtsam_apriltag
+namespace frc_factor_graph
 {
 
 inline auto ToWpi(const gtsam::Pose2 & pose) -> wpi::math::Pose2d
@@ -111,4 +111,4 @@ inline auto ApriltagCorners(const wpi::math::Pose3d & pose) -> std::array<gtsam:
 
   return points;
 }
-}  // namespace gtsam_apriltag
+}  // namespace frc_factor_graph

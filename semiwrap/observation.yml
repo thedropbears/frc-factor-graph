@@ -1,5 +1,5 @@
 ---
 
 classes:
-  gtsam_apriltag::CameraCalibration:
-  gtsam_apriltag::CornersObservation:
+  frc_factor_graph::CameraCalibration:
+  frc_factor_graph::CornersObservation:

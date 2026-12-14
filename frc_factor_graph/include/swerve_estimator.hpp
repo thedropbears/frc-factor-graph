@@ -45,16 +45,16 @@
 #include <set>
 #include <vector>
 
-namespace gtsam_apriltag
+namespace frc_factor_graph
 {
 using wpi::math::Pose2d;
 using wpi::math::Rotation2d;
 using wpi::math::Twist2d;
 
-class Estimator
+class SwerveDrivePoseEstimator
 {
 public:
-  Estimator(
+  SwerveDrivePoseEstimator(
     const std::vector<wpi::math::Translation2d> & swerve_module_positions,
     const wpi::fields::Field & field, wpi::units::second_t window_size = wpi::units::second_t{3.0});
 
@@ -102,4 +102,4 @@ private:
   Rotation2d prev_imu_;
   bool initialised_ = false;
 };
-}  // namespace gtsam_apriltag
+}  // namespace frc_factor_graph
