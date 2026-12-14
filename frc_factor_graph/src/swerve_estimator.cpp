@@ -130,12 +130,12 @@ auto SwerveDrivePoseEstimator::AddObservation(const CornersObservation & obs) ->
 auto SwerveDrivePoseEstimator::Update(
   const Rotation2d & imu_rotation,
   const std::vector<wpi::math::SwerveModuleVelocity> & swerve_velocities,
-  const wpi::units::second_t ts_) -> Pose2d
+  const wpi::units::second_t ts_) -> void
 {
   // If this is the first update, then we can't add between factors
   // Initialisation happens in Reset() to give us an initial pose
   if (!initialised_) {
-    return GetPose();
+    return;
   }
   // Seems to be weirdness about when a function call used as default value is executed
   const auto timestamp = ts_ == wpi::units::second_t{} ? wpi::Timer::GetTimestamp() : ts_;
@@ -206,8 +206,6 @@ auto SwerveDrivePoseEstimator::Update(
   prev_bias_ = smoother_.calculateEstimate<double>(bias_key);
   prev_imu_ = imu_rotation;
   estimated_pose_ = ToWpi(prev_pose);
-
-  return GetPose();
 }
 
 auto SwerveDrivePoseEstimator::GetPose() const -> Pose2d
