@@ -19,6 +19,7 @@
 #pragma once
 
 #include <wpi/math/geometry/Pose2d.hpp>
+#include <wpi/math/geometry/Pose3d.hpp>
 #include <wpi/math/geometry/Transform2d.hpp>
 #include <wpi/math/geometry/Transform3d.hpp>
 #include <wpi/math/geometry/Translation2d.hpp>
@@ -42,6 +43,12 @@ inline auto ToWpi(const gtsam::Pose2 & pose) -> wpi::math::Pose2d
 inline auto ToGtsam(const wpi::math::Pose2d & pose) -> gtsam::Pose2
 {
   return gtsam::Pose2{pose.X().value(), pose.Y().value(), pose.Rotation().Radians().value()};
+}
+inline auto ToWpi(const gtsam::Pose3 & pose) -> wpi::math::Pose3d
+{
+  return wpi::math::Pose3d{
+    wpi::units::meter_t{pose.x()}, wpi::units::meter_t{pose.y()}, wpi::units::meter_t{pose.z()},
+    wpi::math::Rotation3d{pose.rotation().matrix()}};
 }
 inline auto ToGtsam(const wpi::math::Pose3d & pose) -> gtsam::Pose3
 {

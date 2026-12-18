@@ -43,6 +43,7 @@
 
 #include <wpi/fields/Field.hpp>
 #include <wpi/math/geometry/Pose2d.hpp>
+#include <wpi/math/geometry/Pose3d.hpp>
 #include <wpi/math/geometry/Transform3d.hpp>
 #include <wpi/math/kinematics/SwerveModuleVelocity.hpp>
 #include <wpi/system/Timer.hpp>
@@ -67,6 +68,7 @@
 namespace frc_factor_graph
 {
 using wpi::math::Pose2d;
+using wpi::math::Pose3d;
 using wpi::math::Rotation2d;
 using wpi::math::Twist2d;
 
@@ -110,6 +112,7 @@ private:
 
   std::shared_ptr<gtsam::PlanarGyroParams> imu_params_;
 
+  double tag_side_length_ = wpi::units::meter_t(wpi::units::inch_t(6.5)).value();
   std::vector<int> floating_tags_;
   std::set<int> seen_floating_tags_;
   bool has_seen_fixed_tag_ = false;

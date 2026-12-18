@@ -19,6 +19,7 @@
 #include "swerve_estimator.hpp"
 
 #include "conversion.hpp"
+#include "initial_pose.hpp"
 #include "pose2_bounds_factor.hpp"
 #include "swerve_module_velocity_factor.hpp"
 
@@ -124,6 +125,21 @@ auto SwerveDrivePoseEstimator::EnforceFieldLimits(const bool enforce) -> void
 
 auto SwerveDrivePoseEstimator::AddObservation(const CornersObservation & obs) -> void
 {
+  if (!initialised_) [[unlikely]] {
+    if (!std::ranges::contains(floating_tags_, obs.tag_id)) {
+      // Back project this observation to initialise the filter
+      const auto tag_pose = field_.GetTagPose(obs.tag_id);
+      if (!tag_pose) {
+        return;
+      }
+      const auto estimated_robot_pose = EstimateInitialPose(obs, *tag_pose);
+      if (estimated_robot_pose) {
+        Reset(*estimated_robot_pose);
+        corners_observations_.push(obs);
+      }
+    }
+    return;
+  }
   corners_observations_.push(obs);
 }
 
@@ -134,7 +150,7 @@ auto SwerveDrivePoseEstimator::Update(
 {
   // If this is the first update, then we can't add between factors
   // Initialisation happens in Reset() to give us an initial pose
-  if (!initialised_) {
+  if (!initialised_) [[unlikely]] {
     return;
   }
   // Seems to be weirdness about when a function call used as default value is executed
@@ -297,8 +313,7 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
           const auto c1 = C(obs.tag_id * 10 + i);
           const auto c2 = C(obs.tag_id * 10 + (i + 1) % 4);
           const auto factor = gtsam::RangeFactor<Point3, Point3>(
-            c1, c2, wpi::units::inch_t(6.5).value(),
-            gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector1{0.001}));
+            c1, c2, tag_side_length_, gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector1{0.001}));
           new_factors.add(factor);
           initial_values.insert(c1, Point3());
         }
