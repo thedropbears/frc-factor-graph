@@ -18,6 +18,7 @@
 
 #include "swerve_estimator.hpp"
 
+#include "apriltag_pose_factor.hpp"
 #include "conversion.hpp"
 #include "initial_pose.hpp"
 #include "pose2_bounds_factor.hpp"
@@ -45,8 +46,7 @@
 using namespace gtsam;
 using namespace wpi::math;
 using gtsam::symbol_shorthand::B;  // gyro bias
-using gtsam::symbol_shorthand::C;  // corner
-using gtsam::symbol_shorthand::L;  // landmark
+using gtsam::symbol_shorthand::T;  // tag
 using gtsam::symbol_shorthand::V;  // drivetrain velocity
 using gtsam::symbol_shorthand::X;  // drivetrain pose
 
@@ -88,6 +88,7 @@ auto SwerveDrivePoseEstimator::Reset(const wpi::math::Pose2d & pose, const wpi::
 
   initialised_ = true;
   has_seen_fixed_tag_ = false;
+  seen_floating_tags_.clear();
 
   const gtsam::Vector3 sigmas{0.5, 0.5, 0.5};
   key_idx_ = 0;
@@ -212,16 +213,29 @@ auto SwerveDrivePoseEstimator::Update(
   ProcessCornersObservations(new_factors, initial_values, timestamps);
 
   smoother_.update(new_factors, initial_values, timestamps);
-  /*for (size_t i = 0; i < 2; ++i) {  // Optionally perform multiple iSAM2 iterations
-    smoother_.update();
-  }*/
 
+  // Update output variables
   const auto prev_pose = smoother_.calculateEstimate<Pose2>(pose_key);
   const auto prev_vel = smoother_.calculateEstimate<Vector3>(vel_key);
   key_timestamps_.push_back({key_idx_, timestamp, prev_pose, prev_vel});
   prev_bias_ = smoother_.calculateEstimate<double>(bias_key);
   prev_imu_ = imu_rotation;
   estimated_pose_ = ToWpi(prev_pose);
+
+  // Get all the floating tag poses
+  for (const auto & [key, timestamp] : smoother_.timestamps()) {
+    if (gtsam::Symbol(key).chr() == 't') {
+      const auto tag_pair = std::ranges::find_if(
+        seen_floating_tags_, [key](const auto & pair) { return pair.second.key == key; });
+      if (tag_pair != seen_floating_tags_.end()) {
+        auto id = tag_pair->first;
+        auto tag_est = tag_pair->second;
+        tag_est.pose = smoother_.calculateEstimate<Pose3>(tag_est.key);
+        tag_est.noise = smoother_.marginalCovariance(tag_est.key);
+        seen_floating_tags_[id] = tag_est;
+      }
+    }
+  }
 }
 
 auto SwerveDrivePoseEstimator::GetPose() const -> Pose2d
@@ -232,10 +246,6 @@ auto SwerveDrivePoseEstimator::GetPose() const -> Pose2d
 auto SwerveDrivePoseEstimator::Print() const -> void
 {
   smoother_.getFactors().print();
-  for (const auto id : floating_tags_) {
-    const auto pos = smoother_.calculateEstimate<gtsam::Point2>(L(id));
-    std::println("Floating tag {}: {}", id, pos);
-  }
 }
 
 auto SwerveDrivePoseEstimator::SetFloatingTagIds(const std::vector<int> floating_tags) -> void
@@ -273,16 +283,16 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
       AddMotionFactor(key_idx, obs.timestamp, new_factors, initial_values, timestamps);
     }
 
-    const auto base_noise = gtsam::noiseModel::Isotropic::Sigma(2, obs.pixel_uncertainty);
-    const auto huber = gtsam::noiseModel::mEstimator::Huber::Create(1.345);
-    const auto corner_noise = gtsam::noiseModel::Robust::Create(huber, base_noise);
-
     if (!std::ranges::contains(floating_tags_, obs.tag_id)) {
       // Fixed tag
       const auto tag = field_.GetTagPose(obs.tag_id);
       if (!tag) {
         continue;
       }
+
+      const auto base_noise = gtsam::noiseModel::Isotropic::Sigma(2, obs.pixel_uncertainty);
+      const auto huber = gtsam::noiseModel::mEstimator::Huber::Create(1.345);
+      const auto corner_noise = gtsam::noiseModel::Robust::Create(huber, base_noise);
 
       for (const auto & [image_corner, field_corner] :
            std::views::zip(obs.corners, ApriltagCorners(*tag))) {
@@ -299,28 +309,44 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
       if (!has_seen_fixed_tag_) {
         continue;
       }
-      for (const auto & [idx, image_corner] : std::views::enumerate(obs.corners)) {
-        const auto corner_key = C(obs.tag_id * 10 + idx);
-        const auto factor = gtsam::PlanarProjectionFactor2(
-          pose_key, corner_key, ToGtsam(image_corner), ToGtsam(obs.base_to_camera),
-          ToGtsam(obs.camera_calibration), corner_noise);
-        new_factors.add(factor);
-        timestamps[corner_key] = obs.timestamp.value();
-      }
-      if (!seen_floating_tags_.contains(obs.tag_id)) {
-        // First time with this tag, so add range factors to constrain the corners
-        for (auto i = 0; i < 4; i++) {
-          const auto c1 = C(obs.tag_id * 10 + i);
-          const auto c2 = C(obs.tag_id * 10 + (i + 1) % 4);
-          const auto factor = gtsam::RangeFactor<Point3, Point3>(
-            c1, c2, tag_side_length_, gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector1{0.001}));
-          new_factors.add(factor);
-          initial_values.insert(c1, Point3());
-        }
-        seen_floating_tags_.insert(obs.tag_id);
-      }
-    }
 
+      auto tag_key = T(tag_key_idx_++);
+      // Check if we have seen this tag before
+      if (seen_floating_tags_.contains(obs.tag_id)) {
+        // We have it, but it might not be current
+        auto tag_est = seen_floating_tags_[obs.tag_id];
+        if (smoother_.timestamps().contains(tag_est.key)) {
+          // Still current
+          tag_key = tag_est.key;
+        } else {
+          // Has been marginalised out
+          // Use the new key, but set a prior based on previous estimates
+          tag_est.key = tag_key;
+          initial_values.insert(tag_key, tag_est.pose);
+          const auto prior_noise = gtsam::noiseModel::Gaussian::Covariance(tag_est.noise);
+          new_factors.addPrior(tag_key, tag_est.pose, prior_noise);
+          seen_floating_tags_[obs.tag_id] = tag_est;
+        }
+      } else {
+        // Completely new so estimate initial position
+        const auto tag_pose = EstimateInitialPose(obs, estimated_pose_);
+        std::println("({}, {}, {})", tag_pose.x(), tag_pose.y(), tag_pose.z());
+        initial_values.insert(tag_key, tag_pose);
+        auto ft =
+          FloatingTag(tag_key, tag_pose, {});  // Noise will be updated by the smoother update step
+        seen_floating_tags_[obs.tag_id] = ft;
+      }
+
+      const auto base_noise = gtsam::noiseModel::Isotropic::Sigma(8, obs.pixel_uncertainty);
+      const auto huber = gtsam::noiseModel::mEstimator::Huber::Create(1.345);
+      const auto corner_noise = gtsam::noiseModel::Robust::Create(huber, base_noise);
+
+      const auto factor = ApriltagPoseFactor(
+        pose_key, tag_key, ToGtsam(obs.corners), tag_side_length_, ToGtsam(obs.base_to_camera),
+        ToGtsam(obs.camera_calibration), corner_noise);
+      new_factors.add(factor);
+      timestamps[tag_key] = obs.timestamp.value();
+    }
     key_idx++;
   }
 }

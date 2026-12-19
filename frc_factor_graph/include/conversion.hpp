@@ -31,6 +31,8 @@
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Pose3.h>
 
+#include <ranges>
+
 namespace frc_factor_graph
 {
 
@@ -71,6 +73,14 @@ inline auto ToGtsam(const wpi::math::Translation2d & translation) -> gtsam::Poin
 {
   return gtsam::Point2(translation.X().value(), translation.Y().value());
 }
+inline auto ToGtsam(const std::array<wpi::math::Translation2d, 4> & translation_array)
+  -> std::array<gtsam::Point2, 4>
+{
+  return {
+    ToGtsam(translation_array[0]), ToGtsam(translation_array[1]), ToGtsam(translation_array[2]),
+    ToGtsam(translation_array[3])};
+}
+
 inline auto ToGtsam(const wpi::math::Translation3d & translation) -> gtsam::Point3
 {
   return gtsam::Point3(translation.X().value(), translation.Y().value(), translation.Z().value());
@@ -92,7 +102,9 @@ inline auto ToGtsam(const wpi::math::SwerveModuleVelocity & swerve_vel) -> gtsam
     swerve_vel.angle.Cos() * swerve_vel.velocity.value(),
     swerve_vel.angle.Sin() * swerve_vel.velocity.value()};
 }
-inline auto ApriltagCorners(const wpi::math::Pose3d & pose) -> std::array<gtsam::Point3, 4>
+inline auto ApriltagCorners(
+  const wpi::math::Pose3d & pose, wpi::units::meter_t tag_size = wpi::units::inch_t(6.5))
+  -> std::array<gtsam::Point3, 4>
 {
   // FRC tags are 6.5in square
   // Corners numbered counter clockwise from bottom left
@@ -102,18 +114,14 @@ inline auto ApriltagCorners(const wpi::math::Pose3d & pose) -> std::array<gtsam:
   using wpi::math::Transform3d;
   using wpi::units::inch_t;
   const std::array<gtsam::Point3, 4> points = {
-    ToGtsam(
-      pose.TransformBy(Transform3d(inch_t(0.0), inch_t(-6.5 / 2), inch_t(-6.5 / 2), Rotation3d()))
-        .Translation()),
-    ToGtsam(
-      pose.TransformBy(Transform3d(inch_t(0.0), inch_t(6.5 / 2), inch_t(-6.5 / 2), Rotation3d()))
-        .Translation()),
-    ToGtsam(
-      pose.TransformBy(Transform3d(inch_t(0.0), inch_t(6.5 / 2), inch_t(6.5 / 2), Rotation3d()))
-        .Translation()),
-    ToGtsam(
-      pose.TransformBy(Transform3d(inch_t(0.0), inch_t(-6.5 / 2), inch_t(6.5 / 2), Rotation3d()))
-        .Translation()),
+    ToGtsam(pose.TransformBy(Transform3d(inch_t(0.0), -tag_size / 2, -tag_size / 2, Rotation3d()))
+              .Translation()),
+    ToGtsam(pose.TransformBy(Transform3d(inch_t(0.0), tag_size / 2, -tag_size / 2, Rotation3d()))
+              .Translation()),
+    ToGtsam(pose.TransformBy(Transform3d(inch_t(0.0), tag_size / 2, tag_size / 2, Rotation3d()))
+              .Translation()),
+    ToGtsam(pose.TransformBy(Transform3d(inch_t(0.0), -tag_size / 2, tag_size / 2, Rotation3d()))
+              .Translation()),
   };
 
   return points;

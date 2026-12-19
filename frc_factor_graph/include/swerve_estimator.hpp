@@ -50,6 +50,7 @@
 
 #include <gtsam/geometry/Cal3DS2.h>
 #include <gtsam/geometry/Pose2.h>
+#include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/NoiseModel.h>
 #include <gtsam/navigation/PlanarGyroFactor.h>
 #include <gtsam/nonlinear/IncrementalFixedLagSmoother.h>
@@ -60,9 +61,10 @@
 
 #include <array>
 #include <deque>
+#include <map>
 #include <memory>
 #include <queue>
-#include <set>
+#include <utility>
 #include <vector>
 
 namespace frc_factor_graph
@@ -71,6 +73,13 @@ using wpi::math::Pose2d;
 using wpi::math::Pose3d;
 using wpi::math::Rotation2d;
 using wpi::math::Twist2d;
+
+struct FloatingTag
+{
+  gtsam::Key key;
+  gtsam::Pose3 pose;
+  gtsam::Matrix6 noise;
+};
 
 class SwerveDrivePoseEstimator
 {
@@ -114,7 +123,9 @@ private:
 
   double tag_side_length_ = wpi::units::meter_t(wpi::units::inch_t(6.5)).value();
   std::vector<int> floating_tags_;
-  std::set<int> seen_floating_tags_;
+  using PoseNoise = std::pair<gtsam::Pose3, gtsam::Matrix6>;
+  std::map<int, FloatingTag> seen_floating_tags_;
+  uint64_t tag_key_idx_ = 0;
   bool has_seen_fixed_tag_ = false;
 
   Pose2d estimated_pose_;

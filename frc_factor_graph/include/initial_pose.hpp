@@ -37,6 +37,7 @@
 #include <cmath>
 #include <optional>
 #include <ranges>
+#include <utility>
 
 inline auto ProjectToSO3(const Eigen::Matrix3d & R_approx) -> gtsam::Rot3
 {
@@ -59,26 +60,14 @@ inline auto GroundPlaneCost(const gtsam::Pose3 & wTb_3d) -> double
   return (z_err * z_err) + 0.5 * (roll * roll + pitch * pitch);
 }
 
-/**
- * Estimates initial robot Pose2 from 4 AprilTag corners and rejects ambiguous flips.
- *
- * @param max_ambiguity   Maximum allowed ratio min_cost / max_cost (typical: 0.15 - 0.25).
- * @param max_ground_cost Maximum allowed ground-plane error for the winning pose
- *                        (rejects bad detections where neither pose sits on the floor).
- * @return std::nullopt if the detection is too ambiguous or violates the ground plane.
- */
-inline auto EstimateInitialPose(
-  const frc_factor_graph::CornersObservation & observation, const wpi::math::Pose3d & tag_pose,
-  double max_ambiguity = 0.2, double max_ground_cost = 0.05,
-  double tag_size = wpi::units::meter_t(wpi::units::inch_t(6.5)).value())
-  -> std::optional<wpi::math::Pose2d>
+inline auto CameraToTag(
+  const frc_factor_graph::CornersObservation & observation, wpi::units::meter_t tag_size)
+  -> std::pair<gtsam::Pose3, gtsam::Pose3>
 {
   using frc_factor_graph::ToGtsam;
   using frc_factor_graph::ToWpi;
 
-  const double half = tag_size * 0.5;
-
-  const auto tag_xyz = frc_factor_graph::ApriltagCorners(wpi::math::Pose3d());
+  const auto tag_xyz = frc_factor_graph::ApriltagCorners(wpi::math::Pose3d(), tag_size);
 
   // 1. Build 8x9 DLT matrix from normalized camera coordinates
   Eigen::Matrix<double, 8, 9> A;
@@ -133,6 +122,28 @@ inline auto EstimateInitialPose(
 
   const gtsam::Pose3 cTt_2(ProjectToSO3(R2_approx), t_cam);
 
+  return {cTt_1, cTt_2};
+}
+
+/**
+ * Estimates initial robot Pose2 from 4 AprilTag corners and rejects ambiguous flips.
+ *
+ * @param max_ambiguity   Maximum allowed ratio min_cost / max_cost (typical: 0.15 - 0.25).
+ * @param max_ground_cost Maximum allowed ground-plane error for the winning pose
+ *                        (rejects bad detections where neither pose sits on the floor).
+ * @return std::nullopt if the detection is too ambiguous or violates the ground plane.
+ */
+inline auto EstimateInitialPose(
+  const frc_factor_graph::CornersObservation & observation, const wpi::math::Pose3d & tag_pose,
+  double max_ambiguity = 0.2, double max_ground_cost = 0.05,
+  wpi::units::meter_t tag_size = wpi::units::meter_t(wpi::units::inch_t(6.5)))
+  -> std::optional<wpi::math::Pose2d>
+{
+  using frc_factor_graph::ToGtsam;
+  using frc_factor_graph::ToWpi;
+
+  const auto [cTt_1, cTt_2] = CameraToTag(observation, tag_size);
+
   // 5. Chain World -> Tag -> Camera -> Robot Body
   const auto wTt = ToGtsam(tag_pose);
 
@@ -163,4 +174,63 @@ inline auto EstimateInitialPose(
   }
 
   return ToWpi(gtsam::Pose2(best_wTb.x(), best_wTb.y(), best_wTb.rotation().yaw()));
+}
+
+inline auto EstimateInitialPose(
+  const frc_factor_graph::CornersObservation & observation, const wpi::math::Pose2d & robot_pose,
+  double max_ambiguity = 0.2, double max_ground_cost = 0.05,
+  wpi::units::meter_t tag_size = wpi::units::meter_t(wpi::units::inch_t(6.5))) -> gtsam::Pose3
+{
+  using frc_factor_graph::ToGtsam;
+  using frc_factor_graph::ToWpi;
+
+  const auto [cTt_1, cTt_2] = CameraToTag(observation, tag_size);
+
+  // 5. Chain World -> Base -> Camera -> Tag
+  const gtsam::Pose3 wTc =
+    ToGtsam(wpi::math::Pose3d(robot_pose)).compose(ToGtsam(observation.base_to_camera));
+  const gtsam::Pose3 wTt_1 = wTc.compose(cTt_1);
+  const gtsam::Pose3 wTt_2 = wTc.compose(cTt_2);
+
+  auto upright_tilt_error = [](const gtsam::Pose3 & wTt) {
+    const double roll = wTt.rotation().roll();
+    const double pitch = wTt.rotation().pitch();
+    return roll * roll + pitch * pitch;
+  };
+  return (upright_tilt_error(wTt_1) <= upright_tilt_error(wTt_2)) ? wTt_1 : wTt_2;
+}
+
+inline auto InitialCornerPositions(
+  const frc_factor_graph::CornersObservation & observation, const wpi::math::Pose2d & robot_pose,
+  wpi::units::meter_t tag_size = wpi::units::meter_t(wpi::units::inch_t(6.5)))
+  -> std::array<gtsam::Point3, 4>
+{
+  using frc_factor_graph::ToGtsam;
+
+  const auto calib = ToGtsam(observation.camera_calibration);
+  std::array<gtsam::Point2, 4> norm_pts;
+  for (int i = 0; i < 4; ++i) {
+    norm_pts[i] = calib.calibrate(ToGtsam(observation.corners[i]));
+  }
+
+  // Average apparent side length on the normalized plane
+  double sum_edge = 0.0;
+  for (int i = 0; i < 4; ++i) {
+    sum_edge += (norm_pts[(i + 1) % 4] - norm_pts[i]).norm();
+  }
+  double avg_edge = sum_edge / 4.0;
+  double est_z = tag_size.value() / avg_edge;
+
+  gtsam::Pose3 w_T_b(ToGtsam(robot_pose));
+
+  std::array<gtsam::Point3, 4> world_corners;
+  for (int i = 0; i < 4; ++i) {
+    // 3D point in GTSAM optical frame (+Z forward, +X right, +Y down)
+    gtsam::Point3 p_optical(norm_pts[i].x() * est_z, norm_pts[i].y() * est_z, est_z);
+
+    // Transform to robot body frame, then world frame
+    world_corners[i] =
+      w_T_b.transformFrom(ToGtsam(observation.base_to_camera).transformFrom(p_optical));
+  }
+  return world_corners;
 }

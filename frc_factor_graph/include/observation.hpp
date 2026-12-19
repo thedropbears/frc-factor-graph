@@ -86,4 +86,5 @@ struct CornersObservation
   {
   }
 };
+
 }  // namespace frc_factor_graph
