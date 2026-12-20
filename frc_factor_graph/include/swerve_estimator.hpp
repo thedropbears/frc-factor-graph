@@ -135,6 +135,8 @@ private:
   std::deque<KeyTimestamp> key_timestamps_;
   double prev_bias_;
   Rotation2d prev_imu_;
-  bool initialised_ = false;
+  bool initialised_pose_ = false;
+  bool initialised_imu_ = false;
+  int burn_in_ = 5;
 };
 }  // namespace frc_factor_graph

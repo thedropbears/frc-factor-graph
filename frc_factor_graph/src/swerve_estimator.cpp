@@ -34,13 +34,12 @@
 #include <gtsam/sam/RangeFactor.h>
 #include <gtsam/slam/KnownLandmarkFactor.h>
 
-#undef GTSAM_THROW_CHEIRALITY_EXCEPTION
+// #undef GTSAM_THROW_CHEIRALITY_EXCEPTION
 #include <gtsam/slam/PlanarProjectionFactor.h>
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
-#include <print>
 #include <vector>
 
 using namespace gtsam;
@@ -80,14 +79,18 @@ SwerveDrivePoseEstimator::SwerveDrivePoseEstimator(
 
 auto SwerveDrivePoseEstimator::Reset() -> void
 {
-  initialised_ = false;
+  initialised_pose_ = false;
+  initialised_imu_ = false;
+  burn_in_ = 5;
   has_seen_fixed_tag_ = false;
   seen_floating_tags_.clear();
+  corners_observations_ = {};
 }
 
 auto SwerveDrivePoseEstimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t ts_)
   -> void
 {
+  Reset();
   Initialise(pose, ts_);
 }
 
@@ -99,7 +102,8 @@ auto SwerveDrivePoseEstimator::Initialise(
   // Make a new instance of the smoother
   smoother_ = IncrementalFixedLagSmoother(smoother_.smootherLag(), smoother_.params());
 
-  initialised_ = true;
+  initialised_pose_ = true;
+  initialised_imu_ = false;
   has_seen_fixed_tag_ = false;
   seen_floating_tags_.clear();
 
@@ -120,6 +124,7 @@ auto SwerveDrivePoseEstimator::Initialise(
   initial_values.insert(vel_key, Vector3{});
   new_factors.addPrior(bias_key, 0.0, Diagonal::Sigmas(Vector1(1)));
   initial_values.insert(bias_key, 0.0);
+  prev_bias_ = 0.0;
 
   timestamps[pose_key] = timestamp.value();
   timestamps[vel_key] = timestamp.value();
@@ -139,7 +144,11 @@ auto SwerveDrivePoseEstimator::EnforceFieldLimits(const bool enforce) -> void
 
 auto SwerveDrivePoseEstimator::AddObservation(const CornersObservation & obs) -> void
 {
-  if (!initialised_) [[unlikely]] {
+  if (burn_in_ > 0) [[unlikely]] {
+    burn_in_--;
+    return;
+  }
+  if (!initialised_pose_) [[unlikely]] {
     if (!std::ranges::contains(floating_tags_, obs.tag_id)) {
       // Back project this observation to initialise the filter
       const auto tag_pose = field_.GetTagPose(obs.tag_id);
@@ -154,6 +163,9 @@ auto SwerveDrivePoseEstimator::AddObservation(const CornersObservation & obs) ->
     }
     return;
   }
+  if (!initialised_imu_) [[unlikely]] {
+    return;
+  }
   corners_observations_.push(obs);
 }
 
@@ -164,9 +176,15 @@ auto SwerveDrivePoseEstimator::Update(
 {
   // If this is the first update, then we can't add between factors
   // Initialisation happens in Reset() to give us an initial pose
-  if (!initialised_) [[unlikely]] {
+  if (!initialised_pose_) [[unlikely]] {
     return;
   }
+  if (!initialised_imu_) [[unlikely]] {
+    prev_imu_ = imu_rotation;
+    initialised_imu_ = true;
+    return;
+  }
+
   // Seems to be weirdness about when a function call used as default value is executed
   const auto timestamp = ts_ == wpi::units::second_t{} ? wpi::Timer::GetTimestamp() : ts_;
   const auto dt = (timestamp - key_timestamps_.back().timestamp).value();
@@ -253,7 +271,7 @@ auto SwerveDrivePoseEstimator::Update(
 
 auto SwerveDrivePoseEstimator::GetPose() const -> std::optional<Pose2d>
 {
-  if (!initialised_) {
+  if (!initialised_pose_) {
     return std::nullopt;
   }
   return estimated_pose_;
@@ -346,7 +364,6 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
       } else {
         // Completely new so estimate initial position
         const auto tag_pose = EstimateInitialPose(obs, estimated_pose_);
-        std::println("({}, {}, {})", tag_pose.x(), tag_pose.y(), tag_pose.z());
         initial_values.insert(tag_key, tag_pose);
         auto ft =
           FloatingTag(tag_key, tag_pose, {});  // Noise will be updated by the smoother update step

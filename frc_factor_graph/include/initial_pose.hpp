@@ -60,6 +60,60 @@ inline auto GroundPlaneCost(const gtsam::Pose3 & wTb_3d) -> double
   return (z_err * z_err) + 0.5 * (roll * roll + pitch * pitch);
 }
 
+inline auto RefineCameraToTagGN(
+  const gtsam::Pose3 & initial_cTt, const std::array<gtsam::Point3, 4> & tag_xyz,
+  const std::array<wpi::math::Translation2d, 4> & measured_pixels, const gtsam::Cal3DS2 & calib,
+  int max_iterations = 5) -> gtsam::Pose3
+{
+  using frc_factor_graph::ToGtsam;
+
+  gtsam::Pose3 cTt = initial_cTt;
+
+  for (int iter = 0; iter < max_iterations; ++iter) {
+    Eigen::Matrix<double, 8, 6> J;
+    Eigen::Matrix<double, 8, 1> r;
+
+    for (auto i = 0u; i < 4; ++i) {
+      // 1. Transform tag corner into optical camera frame (+Z forward, +X right, +Y down)
+      gtsam::Matrix36 H_pose;
+      const gtsam::Point3 p_cam = cTt.transformFrom(tag_xyz[i], H_pose);
+
+      // Guard against points behind or on the camera plane
+      if (p_cam.z() <= 1e-6) {
+        return cTt;
+      }
+
+      // 2. Project to normalized plane (u, v) = (x / z, y / z)
+      const double inv_z = 1.0 / p_cam.z();
+      const double u = p_cam.x() * inv_z;
+      const double v = p_cam.y() * inv_z;
+
+      Eigen::Matrix<double, 2, 3> H_norm;
+      H_norm << inv_z, 0.0, -u * inv_z, 0.0, inv_z, -v * inv_z;
+
+      // 3. Apply Cal3DS2 distortion + intrinsics and get 2x2 Jacobian wrt (u, v)
+      gtsam::Matrix22 H_uncal;
+      const gtsam::Point2 predicted = calib.uncalibrate(gtsam::Point2(u, v), {}, H_uncal);
+
+      // 4. Residual and full 2x6 Jacobian wrt cTt tangent space
+      r.segment<2>(2 * i) = ToGtsam(measured_pixels[i]) - predicted;
+      J.block<2, 6>(2 * i, 0) = H_uncal * H_norm * H_pose;
+    }
+
+    // Solve normal equations (with tiny damping for numerical stability)
+    const Eigen::Matrix<double, 6, 6> H =
+      J.transpose() * J + 1e-9 * Eigen::Matrix<double, 6, 6>::Identity();
+    const gtsam::Vector6 delta = H.ldlt().solve(J.transpose() * r);
+
+    cTt = cTt.retract(delta);
+    if (delta.norm() < 1e-7) {
+      break;
+    }
+  }
+
+  return cTt;
+}
+
 inline auto CameraToTag(
   const frc_factor_graph::CornersObservation & observation, wpi::units::meter_t tag_size)
   -> std::pair<gtsam::Pose3, gtsam::Pose3>
@@ -109,7 +163,7 @@ inline auto CameraToTag(
   R1_approx.col(2) = r3;
 
   const gtsam::Point3 t_cam(t);
-  const gtsam::Pose3 cTt_1(ProjectToSO3(R1_approx), t_cam);
+  const gtsam::Pose3 cTt_1_init(ProjectToSO3(R1_approx), t_cam);
 
   // 4. Construct Candidate 2 (planar flip across line-of-sight ray v)
   const Eigen::Vector3d v = t.normalized();
@@ -120,11 +174,16 @@ inline auto CameraToTag(
   R2_approx.col(1) = M * r2;
   R2_approx.col(2) = M * r3;
 
-  const gtsam::Pose3 cTt_2(ProjectToSO3(R2_approx), t_cam);
+  const gtsam::Pose3 cTt_2_init(ProjectToSO3(R2_approx), t_cam);
+
+  // 5. Refine both candidates via Gauss-Newton on distorted pixel reprojection
+  const gtsam::Pose3 cTt_1 = RefineCameraToTagGN(
+    cTt_1_init, tag_xyz, observation.corners, ToGtsam(observation.camera_calibration));
+  const gtsam::Pose3 cTt_2 = RefineCameraToTagGN(
+    cTt_2_init, tag_xyz, observation.corners, ToGtsam(observation.camera_calibration));
 
   return {cTt_1, cTt_2};
 }
-
 /**
  * Estimates initial robot Pose2 from 4 AprilTag corners and rejects ambiguous flips.
  *
@@ -161,13 +220,8 @@ inline auto EstimateInitialPose(
 
   // 6. Compute ambiguity ratio and apply thresholds
   const double ambiguity = min_cost / (max_cost + 1e-9);
-  auto yaw_diff = wTb_1.rotation().yaw() - wTb_2.rotation().yaw();
-  while (yaw_diff >= 2. * std::numbers::pi) {
-    yaw_diff -= 2. * std::numbers::pi;
-  }
-  while (yaw_diff <= -2. * std::numbers::pi) {
-    yaw_diff += 2. * std::numbers::pi;
-  }
+  const auto yaw_diff =
+    std::remainder(wTb_1.rotation().yaw() - wTb_2.rotation().yaw(), 2.0 * std::numbers::pi);
   const auto ambiguity_failed = ambiguity > max_ambiguity && std::abs(yaw_diff) > 0.1;
   if (ambiguity_failed || min_cost > max_ground_cost) {
     return std::nullopt;
@@ -198,39 +252,4 @@ inline auto EstimateInitialPose(
     return roll * roll + pitch * pitch;
   };
   return (upright_tilt_error(wTt_1) <= upright_tilt_error(wTt_2)) ? wTt_1 : wTt_2;
-}
-
-inline auto InitialCornerPositions(
-  const frc_factor_graph::CornersObservation & observation, const wpi::math::Pose2d & robot_pose,
-  wpi::units::meter_t tag_size = wpi::units::meter_t(wpi::units::inch_t(6.5)))
-  -> std::array<gtsam::Point3, 4>
-{
-  using frc_factor_graph::ToGtsam;
-
-  const auto calib = ToGtsam(observation.camera_calibration);
-  std::array<gtsam::Point2, 4> norm_pts;
-  for (int i = 0; i < 4; ++i) {
-    norm_pts[i] = calib.calibrate(ToGtsam(observation.corners[i]));
-  }
-
-  // Average apparent side length on the normalized plane
-  double sum_edge = 0.0;
-  for (int i = 0; i < 4; ++i) {
-    sum_edge += (norm_pts[(i + 1) % 4] - norm_pts[i]).norm();
-  }
-  double avg_edge = sum_edge / 4.0;
-  double est_z = tag_size.value() / avg_edge;
-
-  gtsam::Pose3 w_T_b(ToGtsam(robot_pose));
-
-  std::array<gtsam::Point3, 4> world_corners;
-  for (int i = 0; i < 4; ++i) {
-    // 3D point in GTSAM optical frame (+Z forward, +X right, +Y down)
-    gtsam::Point3 p_optical(norm_pts[i].x() * est_z, norm_pts[i].y() * est_z, est_z);
-
-    // Transform to robot body frame, then world frame
-    world_corners[i] =
-      w_T_b.transformFrom(ToGtsam(observation.base_to_camera).transformFrom(p_optical));
-  }
-  return world_corners;
 }
