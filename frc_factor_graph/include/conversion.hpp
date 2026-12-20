@@ -48,9 +48,10 @@ inline auto ToGtsam(const wpi::math::Pose2d & pose) -> gtsam::Pose2
 }
 inline auto ToWpi(const gtsam::Pose3 & pose) -> wpi::math::Pose3d
 {
+  const auto q = pose.rotation().toQuaternion();
   return wpi::math::Pose3d{
     wpi::units::meter_t{pose.x()}, wpi::units::meter_t{pose.y()}, wpi::units::meter_t{pose.z()},
-    wpi::math::Rotation3d{pose.rotation().matrix()}};
+    wpi::math::Rotation3d{wpi::math::Quaternion{q.w(), q.x(), q.y(), q.z()}}};
 }
 inline auto ToGtsam(const wpi::math::Pose3d & pose) -> gtsam::Pose3
 {

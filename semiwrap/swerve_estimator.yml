@@ -11,6 +11,7 @@ classes:
       Print:
       Reset:
       SetFloatingTagIds:
+      GetFloatingTagPoses:
       Update:
   frc_factor_graph::FloatingTag:
     ignore: true

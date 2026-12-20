@@ -277,6 +277,15 @@ auto SwerveDrivePoseEstimator::GetPose() const -> std::optional<Pose2d>
   return estimated_pose_;
 }
 
+auto SwerveDrivePoseEstimator::GetFloatingTagPoses() -> std::vector<wpi::math::Pose3d>
+{
+  std::vector<wpi::math::Pose3d> poses;
+  for (const auto & [id, estimate] : seen_floating_tags_) {
+    poses.push_back(ToWpi(estimate.pose));
+  }
+  return poses;
+}
+
 auto SwerveDrivePoseEstimator::Print() const -> void
 {
   smoother_.getFactors().print();

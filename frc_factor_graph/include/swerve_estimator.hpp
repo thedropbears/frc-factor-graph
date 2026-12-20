@@ -99,6 +99,7 @@ public:
   auto Print() const -> void;
   auto SetFloatingTagIds(const std::vector<int> floating_tags) -> void;
   auto EnforceFieldLimits(const bool enforce) -> void;
+  auto GetFloatingTagPoses() -> std::vector<wpi::math::Pose3d>;
 
 private:
   auto Initialise(const Pose2d &, const wpi::units::second_t timestamp = {}) -> void;
