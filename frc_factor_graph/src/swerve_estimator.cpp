@@ -78,8 +78,21 @@ SwerveDrivePoseEstimator::SwerveDrivePoseEstimator(
   imu_params_ = std::make_shared<PlanarGyroParams>(0.01, 0.01);
 }
 
+auto SwerveDrivePoseEstimator::Reset() -> void
+{
+  initialised_ = false;
+  has_seen_fixed_tag_ = false;
+  seen_floating_tags_.clear();
+}
+
 auto SwerveDrivePoseEstimator::Reset(const wpi::math::Pose2d & pose, const wpi::units::second_t ts_)
   -> void
+{
+  Initialise(pose, ts_);
+}
+
+auto SwerveDrivePoseEstimator::Initialise(
+  const wpi::math::Pose2d & pose, const wpi::units::second_t ts_) -> void
 {
   // Seems to be weirdness about when a function call used as default value is executed
   const auto timestamp = ts_ == wpi::units::second_t{} ? wpi::Timer::GetTimestamp() : ts_;
@@ -135,7 +148,7 @@ auto SwerveDrivePoseEstimator::AddObservation(const CornersObservation & obs) ->
       }
       const auto estimated_robot_pose = EstimateInitialPose(obs, *tag_pose);
       if (estimated_robot_pose) {
-        Reset(*estimated_robot_pose);
+        Initialise(*estimated_robot_pose);
         corners_observations_.push(obs);
       }
     }
@@ -238,8 +251,11 @@ auto SwerveDrivePoseEstimator::Update(
   }
 }
 
-auto SwerveDrivePoseEstimator::GetPose() const -> Pose2d
+auto SwerveDrivePoseEstimator::GetPose() const -> std::optional<Pose2d>
 {
+  if (!initialised_) {
+    return std::nullopt;
+  }
   return estimated_pose_;
 }
 

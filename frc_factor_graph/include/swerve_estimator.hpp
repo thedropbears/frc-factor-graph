@@ -93,13 +93,15 @@ public:
     const Rotation2d & imu_delta,
     const std::vector<wpi::math::SwerveModuleVelocity> & swerve_velocities,
     const wpi::units::second_t timestamp = {}) -> void;
-  auto GetPose() const -> Pose2d;
+  auto GetPose() const -> std::optional<Pose2d>;
+  auto Reset() -> void;
   auto Reset(const Pose2d &, const wpi::units::second_t timestamp = {}) -> void;
   auto Print() const -> void;
   auto SetFloatingTagIds(const std::vector<int> floating_tags) -> void;
   auto EnforceFieldLimits(const bool enforce) -> void;
 
 private:
+  auto Initialise(const Pose2d &, const wpi::units::second_t timestamp = {}) -> void;
   auto ProcessCornersObservations(
     gtsam::NonlinearFactorGraph & new_factors, gtsam::Values & initial_values,
     gtsam::FixedLagSmoother::KeyTimestampMap & timestamps) -> void;
