@@ -24,4 +24,7 @@
 // wrapped header
 
 #include <include/swerve_estimator.hpp>
+
+// from extra_includes
+#include <pybind11/eigen.h>
 #error "frc_factor_graph::SwerveDrivePoseEstimator does not have a trampoline"

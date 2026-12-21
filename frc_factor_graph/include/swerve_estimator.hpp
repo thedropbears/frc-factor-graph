@@ -41,6 +41,7 @@
 #include "key_timestamp.hpp"
 #include "observation.hpp"
 
+#include <Eigen/Eigenvalues>
 #include <wpi/fields/Field.hpp>
 #include <wpi/math/geometry/Pose2d.hpp>
 #include <wpi/math/geometry/Pose3d.hpp>
@@ -48,6 +49,7 @@
 #include <wpi/math/kinematics/SwerveModuleVelocity.hpp>
 #include <wpi/system/Timer.hpp>
 
+#include <gtsam/base/Matrix.h>
 #include <gtsam/geometry/Cal3DS2.h>
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Pose3.h>
@@ -60,6 +62,7 @@
 #include <gtsam/slam/KnownLandmarkFactor.h>
 
 #include <array>
+#include <cmath>
 #include <deque>
 #include <map>
 #include <memory>
@@ -80,6 +83,12 @@ struct FloatingTag
   gtsam::Pose3 pose;
   gtsam::Matrix6 noise;
 };
+
+auto InflateAndClampPose3Covariance(
+  const gtsam::Matrix6 & saved_cov, double scale = 1.5,
+  double min_rot_std_rad = 0.02,  // ~1.15 deg minimum uncertainty
+  double min_trans_std_m = 0.03   // 3 cm minimum uncertainty
+  ) -> gtsam::Matrix6;
 
 class SwerveDrivePoseEstimator
 {

@@ -2,6 +2,7 @@
 build-backend = "hatchling.build"
 requires = [
     "hatchling",
+    "numpy",
     "hatch-vcs",
     "semiwrap~=0.9.0",
     "hatch-meson",

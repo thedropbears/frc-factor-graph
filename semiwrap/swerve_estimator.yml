@@ -1,5 +1,10 @@
 ---
+extra_includes:
+  - pybind11/eigen.h
 
+functions:
+  frc_factor_graph::InflateAndClampPose3Covariance:
+    ignore: true
 classes:
   frc_factor_graph::SwerveDrivePoseEstimator:
     methods:

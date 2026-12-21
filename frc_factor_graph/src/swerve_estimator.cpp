@@ -51,6 +51,46 @@ using gtsam::symbol_shorthand::X;  // drivetrain pose
 
 namespace frc_factor_graph
 {
+auto InflateAndClampPose3Covariance(
+  const gtsam::Matrix6 & saved_cov, double scale, double min_rot_std_rad, double min_trans_std_m)
+  -> gtsam::Matrix6
+{
+  // 1. Symmetrize to remove floating-point asymmetry from marginalization
+  gtsam::Matrix6 cov = 0.5 * (saved_cov + saved_cov.transpose());
+
+  // 2. Multiplicative inflation to counteract correlation double-counting
+  cov *= scale;
+
+  // 3. Clamp minimum eigenvalues on the 3x3 rotation block (indices 0..2)
+  //    Copy into concrete gtsam::Matrix3 before passing to SelfAdjointEigenSolver
+  const double min_rot_var = min_rot_std_rad * min_rot_std_rad;
+  const gtsam::Matrix3 rot_block = cov.block<3, 3>(0, 0);
+  Eigen::SelfAdjointEigenSolver<gtsam::Matrix3> rot_es(rot_block);
+  if (rot_es.info() == Eigen::Success) {
+    const gtsam::Vector3 clamped_rot_evals = rot_es.eigenvalues().cwiseMax(min_rot_var);
+    cov.block<3, 3>(0, 0) =
+      rot_es.eigenvectors() * clamped_rot_evals.asDiagonal() * rot_es.eigenvectors().transpose();
+  }
+
+  // 4. Clamp minimum eigenvalues on the 3x3 translation block (indices 3..5)
+  const double min_trans_var = min_trans_std_m * min_trans_std_m;
+  const gtsam::Matrix3 trans_block = cov.block<3, 3>(3, 3);
+  Eigen::SelfAdjointEigenSolver<gtsam::Matrix3> trans_es(trans_block);
+  if (trans_es.info() == Eigen::Success) {
+    const gtsam::Vector3 clamped_trans_evals = trans_es.eigenvalues().cwiseMax(min_trans_var);
+    cov.block<3, 3>(3, 3) = trans_es.eigenvectors() * clamped_trans_evals.asDiagonal() *
+                            trans_es.eigenvectors().transpose();
+  }
+
+  // 5. Re-symmetrize and add a tiny numerical floor for positive-definiteness
+  cov = 0.5 * (cov + cov.transpose());
+  gtsam::Vector6 eps_floor;
+  eps_floor << 1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-6;
+  cov += eps_floor.asDiagonal();
+
+  return cov;
+}
+
 SwerveDrivePoseEstimator::SwerveDrivePoseEstimator(
   const std::vector<Translation2d> & swerve_module_positions, const wpi::fields::Field & field,
   wpi::units::second_t window_size)
@@ -366,7 +406,8 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
           // Use the new key, but set a prior based on previous estimates
           tag_est.key = tag_key;
           initial_values.insert(tag_key, tag_est.pose);
-          const auto prior_noise = gtsam::noiseModel::Gaussian::Covariance(tag_est.noise);
+          const auto prior_noise =
+            gtsam::noiseModel::Gaussian::Covariance(InflateAndClampPose3Covariance(tag_est.noise));
           new_factors.addPrior(tag_key, tag_est.pose, prior_noise);
           seen_floating_tags_[obs.tag_id] = tag_est;
         }
