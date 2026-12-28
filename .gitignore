@@ -1,21 +1,23 @@
 *.py[ciod]
 *.so
+*.lib
 __pycache__
 
 .project
 .pydevproject
 .vscode
 
+uv.lock
+
 *.egg-info
 build
 dist
 /lib
 
-/gtsam_apriltag/version.py
-/gtsam_apriltag/_init__rev.py
-/gtsam_apriltag/_init_revlib.py
-/gtsam_apriltag/*.pc
-/gtsam_apriltag/trampolines/*
+/frc_factor_graph/version.py
+/frc_factor_graph/_init__swerve_estimator.py
+/frc_factor_graph/*.pc
+/frc_factor_graph/trampolines/*
 /gtsam
 
 *.dylib
