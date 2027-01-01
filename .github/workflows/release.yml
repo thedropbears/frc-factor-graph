@@ -1,0 +1,52 @@
+---
+name: release
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  ci:
+    uses: robotpy/build-actions/.github/workflows/package-ci.yml@v2027
+    with:
+      artifactory_repo_type: vendor
+      enable_rtd: false
+      enable_sphinx_check: false
+      enable_raspbian: false
+      windows_build_args: --config-setting=setup-args=-Dcpp_std=none --config-setting=setup-args="-Dcpp_args=['/std:c++23', '/permissive-']"
+
+  publish:
+    needs: [ci]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org
+    permissions:
+      id-token: write
+      contents: write
+    steps:
+      - name: Download desktop wheels
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pypi-*
+          path: dist/pypi/
+          merge-multiple: true
+
+      - name: Download Systemcore wheel
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cross-*
+          path: dist/cross/
+          merge-multiple: true
+
+      - name: Publish desktop wheels to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/pypi/
+
+      - name: Attach all wheels to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/pypi/*.whl
+            dist/cross/*.whl
