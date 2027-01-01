@@ -13,9 +13,9 @@ cpp = meson.get_compiler('cpp')
 libs_path = meson.current_source_dir() + '/gtsam/lib'
 
 swerve_estimator_deps += [
-  cpp.find_library('libgtsamRelWithDebInfo', dirs: libs_path, static: true, required: true),
-  cpp.find_library('libmetis-gtsamRelWithDebInfo', dirs: libs_path, static: true, required: true),
-  cpp.find_library('libcephes-gtsamRelWithDebInfo', dirs: libs_path, static: true, required: true),
+  cpp.find_library('gtsamRelWithDebInfo', dirs: libs_path, static: true, required: true),
+  cpp.find_library('metis-gtsamRelWithDebInfo', dirs: libs_path, static: true, required: true),
+  cpp.find_library('cephes-gtsamRelWithDebInfo', dirs: libs_path, static: true, required: true),
   declare_dependency(include_directories: [
     'frc_factor_graph/include',
     'gtsam/include',
