@@ -30,4 +30,10 @@ swerve_estimator_deps += [
     ])
 ]
 
+if host_machine.system() == 'windows'
+  swerve_estimator_deps += [
+    cpp.find_library('dbghelp', required: true),
+  ]
+endif
+
 subdir('semiwrap/modules')
