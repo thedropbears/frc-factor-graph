@@ -2,6 +2,10 @@ project('swerve_estimator', ['cpp'],
         default_options: ['warning_level=1', 'cpp_std=c++23',
                           'b_colorout=auto', 'optimization=2', 'b_pie=true'])
 
+if host_machine.system() == 'windows'
+  add_project_arguments('-D_USE_MATH_DEFINES', language: 'cpp')
+endif
+
 subdir('semiwrap')
 
 swerve_estimator_sources += files(
