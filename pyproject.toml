@@ -8,25 +8,7 @@ requires = [
     "hatch-meson",
     "hatch-robotpy",
     "hatch-nativelib",
-    "wpilib==2027.0.0a8",
-    "robotpy-fields==2027.0.0a8",
-    "pyntcore==2027.0.0a8",
-    "robotpy-hal==2027.0.0a8",
-    "robotpy-telemetry==2027.0.0a8",
-    "robotpy-tunables==2027.0.0a8",
-    "robotpy-wpimath==2027.0.0a8",
-    "robotpy-wpiutil==2027.0.0a8",
-    "robotpy-native-wpilib==2027.0.0a8",
-    "robotpy-native-fields==2027.0.0a8",
-    "robotpy-native-wpihal==2027.0.0a8",
-    "robotpy-native-telemetry==2027.0.0a8",
-    "robotpy-native-tunables==2027.0.0a8",
-    "robotpy-native-wpimath==2027.0.0a8",
-    "robotpy-native-wpiutil==2027.0.0a8",
-    "robotpy-native-ntcore==2027.0.0a8",
-    "robotpy-native-wpinet==2027.0.0a8",
-    "robotpy-wpinet==2027.0.0a8",
-    "robotpy-cli>=2027.0.0a1",
+    "wpilib~=2027.1.0b1",
 ]
 
 
@@ -36,7 +18,7 @@ dynamic = ["version"]
 description = "GTSAM based factor graphs for FRC"
 license = "BSD-3-Clause"
 dependencies = [
-    "wpilib==2027.0.0a8",
+    "wpilib>=2027.1.0b1,<2028",
 ]
 
 [[project.authors]]
