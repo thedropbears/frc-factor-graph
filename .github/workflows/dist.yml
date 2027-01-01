@@ -13,6 +13,7 @@ jobs:
   ci:
     uses: robotpy/build-actions/.github/workflows/package-ci.yml@v2027
     with:
+      artifactory_repo_type: vendor
       enable_raspbian: false
       windows_build_args: --config-setting=setup-args=-Dcpp_std=none --config-setting=setup-args="-Dcpp_args=['/std:c++23', '/permissive-']"
 
