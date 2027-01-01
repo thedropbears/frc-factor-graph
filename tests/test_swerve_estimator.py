@@ -1,7 +1,7 @@
-import frc_factor_graph
-
 import robotpy_fields
 import wpimath
+
+import frc_factor_graph
 
 
 def test_initialisation():
@@ -12,4 +12,4 @@ def test_initialisation():
         wpimath.Translation2d(-1, -1),
         wpimath.Translation2d(1, -1),
     ]
-    estimator = frc_factor_graph.SwerveDrivePoseEstimator(modules, field)
+    _ = frc_factor_graph.SwerveDrivePoseEstimator(modules, field)
