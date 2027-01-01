@@ -3,7 +3,11 @@ project('swerve_estimator', ['cpp'],
                           'b_colorout=auto', 'optimization=2', 'b_pie=true'])
 
 if host_machine.system() == 'windows'
-  add_project_arguments('-D_USE_MATH_DEFINES', language: 'cpp')
+  add_project_arguments(
+    '-D_USE_MATH_DEFINES',
+    '-D_ENABLE_EXTENDED_ALIGNED_STORAGE',
+    language: 'cpp'
+  )
 endif
 
 subdir('semiwrap')
