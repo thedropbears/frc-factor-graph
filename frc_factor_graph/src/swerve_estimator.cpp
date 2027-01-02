@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -189,7 +190,7 @@ auto SwerveDrivePoseEstimator::AddObservation(const CornersObservation & obs) ->
     return;
   }
   if (!initialised_pose_) [[unlikely]] {
-    if (!std::ranges::contains(floating_tags_, obs.tag_id, &FloatingTag::tag_id)) {
+    if (!floating_tags_.contains(obs.tag_id)) {
       // Back project this observation to initialise the filter
       const auto tag_pose = field_.GetTagPose(obs.tag_id);
       if (!tag_pose) {
@@ -331,8 +332,8 @@ auto SwerveDrivePoseEstimator::Print() const -> void
   smoother_.getFactors().print();
 }
 
-auto SwerveDrivePoseEstimator::SetFloatingTags(const std::vector<FloatingTag> & floating_tags)
-  -> void
+auto SwerveDrivePoseEstimator::SetFloatingTags(
+  const std::map<int, wpi::math::Rotation3d> & floating_tags) -> void
 {
   floating_tags_ = floating_tags;
 }
@@ -367,7 +368,7 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
       AddMotionFactor(key_idx, obs.timestamp, new_factors, initial_values, timestamps);
     }
 
-    if (!std::ranges::contains(floating_tags_, obs.tag_id, &FloatingTag::tag_id)) {
+    if (!floating_tags_.contains(obs.tag_id)) {
       // Fixed tag
       const auto tag = field_.GetTagPose(obs.tag_id);
       if (!tag) {
@@ -414,11 +415,16 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
         }
       } else {
         // Completely new so estimate initial position
-        const auto tag_pose = EstimateInitialPose(obs, estimated_pose_);
-        initial_values.insert(tag_key, tag_pose);
-        auto ft = FloatingTagEstimate(
-          tag_key, tag_pose, {});  // Noise will be updated by the smoother update step
-        seen_floating_tags_[obs.tag_id] = ft;
+        const auto tag_pose = EstimateInitialPose(obs, estimated_pose_, floating_tags_[obs.tag_id]);
+        if (tag_pose) {
+          initial_values.insert(tag_key, *tag_pose);
+          auto ft = FloatingTagEstimate(
+            tag_key, *tag_pose, {});  // Noise will be updated by the smoother update step
+          seen_floating_tags_[obs.tag_id] = ft;
+        } else {
+          // Cannot get tag estimate that is aligned with the provided rotation
+          continue;
+        }
       }
 
       const auto base_noise = gtsam::noiseModel::Isotropic::Sigma(8, obs.pixel_uncertainty);

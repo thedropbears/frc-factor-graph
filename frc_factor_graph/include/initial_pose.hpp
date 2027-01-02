@@ -56,7 +56,8 @@ auto EstimateInitialPose(
 
 auto EstimateInitialPose(
   const frc_factor_graph::CornersObservation & observation, const wpi::math::Pose2d & robot_pose,
-  double max_ambiguity = 0.2, double max_ground_cost = 0.05,
-  wpi::units::meter_t tag_size = wpi::units::meter_t(wpi::units::inch_t(6.5))) -> gtsam::Pose3;
+  const wpi::math::Rotation3d & tag_rotation,
+  wpi::units::meter_t tag_size = wpi::units::meter_t(wpi::units::inch_t(6.5)))
+  -> std::optional<gtsam::Pose3>;
 
 }  // namespace frc_factor_graph

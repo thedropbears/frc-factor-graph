@@ -215,7 +215,8 @@ auto EstimateInitialPose(
 
 auto EstimateInitialPose(
   const frc_factor_graph::CornersObservation & observation, const wpi::math::Pose2d & robot_pose,
-  double max_ambiguity, double max_ground_cost, wpi::units::meter_t tag_size) -> gtsam::Pose3
+  const wpi::math::Rotation3d & tag_rotation, wpi::units::meter_t tag_size)
+  -> std::optional<gtsam::Pose3>
 {
   using frc_factor_graph::ToGtsam;
   using frc_factor_graph::ToWpi;
@@ -227,12 +228,18 @@ auto EstimateInitialPose(
   const gtsam::Pose3 wTt_1 = wTc.compose(cTt_1);
   const gtsam::Pose3 wTt_2 = wTc.compose(cTt_2);
 
-  auto upright_tilt_error = [](const gtsam::Pose3 & wTt) {
-    const double roll = wTt.rotation().roll();
-    const double pitch = wTt.rotation().pitch();
-    return roll * roll + pitch * pitch;
+  auto alignment_error = [tag_rotation](const gtsam::Pose3 & wTt) {
+    const auto est = ToWpi(wTt.rotation());
+    const auto dot = tag_rotation.GetQuaternion().Dot(est.GetQuaternion());
+    return std::clamp(std::abs(dot), 0.0, 1.0);
   };
-  return (upright_tilt_error(wTt_1) <= upright_tilt_error(wTt_2)) ? wTt_1 : wTt_2;
+  if (alignment_error(wTt_1) > 0.95) {
+    return wTt_1;
+  } else if (alignment_error(wTt_2) > 0.95) {
+    return wTt_2;
+  } else {
+    return std::nullopt;
+  }
 }
 
 }  // namespace frc_factor_graph

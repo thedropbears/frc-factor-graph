@@ -87,14 +87,4 @@ struct CornersObservation
   }
 };
 
-struct FloatingTag
-{
-  int tag_id;
-  wpi::math::Rotation3d rotation;
-  FloatingTag(int tag_id, const wpi::math::Rotation3d & rotation)
-  : tag_id(tag_id), rotation(rotation)
-  {
-  }
-};
-
 }  // namespace frc_factor_graph
