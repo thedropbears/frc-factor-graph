@@ -1,8 +1,7 @@
+import robotpy_fields  # noqa: F401
+import wpimath  # noqa: F401
+
 from . import _init__swerve_estimator
-import robotpy_fields
-import wpimath
-
-
 from ._swerve_estimator import (
     CameraCalibration,
     CornersObservation,
