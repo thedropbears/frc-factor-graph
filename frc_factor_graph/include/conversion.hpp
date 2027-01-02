@@ -18,6 +18,8 @@
 
 #pragma once
 
+#include "observation.hpp"
+
 #include <wpi/math/geometry/Pose2d.hpp>
 #include <wpi/math/geometry/Pose3d.hpp>
 #include <wpi/math/geometry/Transform2d.hpp>
@@ -27,6 +29,7 @@
 #include <wpi/math/kinematics/SwerveModuleVelocity.hpp>
 
 #include <gtsam/base/Vector.h>
+#include <gtsam/geometry/Cal3DS2.h>
 #include <gtsam/geometry/Point2.h>
 #include <gtsam/geometry/Pose2.h>
 #include <gtsam/geometry/Pose3.h>

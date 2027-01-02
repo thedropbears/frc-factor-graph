@@ -189,7 +189,7 @@ auto SwerveDrivePoseEstimator::AddObservation(const CornersObservation & obs) ->
     return;
   }
   if (!initialised_pose_) [[unlikely]] {
-    if (!std::ranges::contains(floating_tags_, obs.tag_id)) {
+    if (!std::ranges::contains(floating_tags_, obs.tag_id, &FloatingTag::tag_id)) {
       // Back project this observation to initialise the filter
       const auto tag_pose = field_.GetTagPose(obs.tag_id);
       if (!tag_pose) {
@@ -331,7 +331,8 @@ auto SwerveDrivePoseEstimator::Print() const -> void
   smoother_.getFactors().print();
 }
 
-auto SwerveDrivePoseEstimator::SetFloatingTagIds(const std::vector<int> floating_tags) -> void
+auto SwerveDrivePoseEstimator::SetFloatingTags(const std::vector<FloatingTag> & floating_tags)
+  -> void
 {
   floating_tags_ = floating_tags;
 }
@@ -366,7 +367,7 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
       AddMotionFactor(key_idx, obs.timestamp, new_factors, initial_values, timestamps);
     }
 
-    if (!std::ranges::contains(floating_tags_, obs.tag_id)) {
+    if (!std::ranges::contains(floating_tags_, obs.tag_id, &FloatingTag::tag_id)) {
       // Fixed tag
       const auto tag = field_.GetTagPose(obs.tag_id);
       if (!tag) {
@@ -415,8 +416,8 @@ auto SwerveDrivePoseEstimator::ProcessCornersObservations(
         // Completely new so estimate initial position
         const auto tag_pose = EstimateInitialPose(obs, estimated_pose_);
         initial_values.insert(tag_key, tag_pose);
-        auto ft =
-          FloatingTag(tag_key, tag_pose, {});  // Noise will be updated by the smoother update step
+        auto ft = FloatingTagEstimate(
+          tag_key, tag_pose, {});  // Noise will be updated by the smoother update step
         seen_floating_tags_[obs.tag_id] = ft;
       }
 

@@ -13,6 +13,7 @@ endif
 subdir('semiwrap')
 
 swerve_estimator_sources += files(
+  'frc_factor_graph/src/initial_pose.cpp',
   'frc_factor_graph/src/swerve_estimator.cpp',
   'frc_factor_graph/src/main.cpp',
 )

@@ -18,5 +18,5 @@ classes:
       SetFloatingTagIds:
       GetFloatingTagPoses:
       Update:
-  frc_factor_graph::FloatingTag:
+  frc_factor_graph::FloatingTagEstimate:
     ignore: true

@@ -58,7 +58,7 @@ using wpi::math::Pose3d;
 using wpi::math::Rotation2d;
 using wpi::math::Twist2d;
 
-struct FloatingTag
+struct FloatingTagEstimate
 {
   gtsam::Key key;
   gtsam::Pose3 pose;
@@ -87,7 +87,7 @@ public:
   auto Reset() -> void;
   auto Reset(const Pose2d &, const wpi::units::second_t timestamp = {}) -> void;
   auto Print() const -> void;
-  auto SetFloatingTagIds(const std::vector<int> floating_tags) -> void;
+  auto SetFloatingTags(const std::vector<FloatingTag> & floating_tags) -> void;
   auto EnforceFieldLimits(const bool enforce) -> void;
   auto GetFloatingTagPoses() -> std::vector<wpi::math::Pose3d>;
 
@@ -115,9 +115,9 @@ private:
   std::shared_ptr<gtsam::PlanarGyroParams> imu_params_;
 
   double tag_side_length_ = wpi::units::meter_t(wpi::units::inch_t(6.5)).value();
-  std::vector<int> floating_tags_;
+  std::vector<FloatingTag> floating_tags_;
   using PoseNoise = std::pair<gtsam::Pose3, gtsam::Matrix6>;
-  std::map<int, FloatingTag> seen_floating_tags_;
+  std::map<int, FloatingTagEstimate> seen_floating_tags_;
   uint64_t tag_key_idx_ = 0;
   bool has_seen_fixed_tag_ = false;
 

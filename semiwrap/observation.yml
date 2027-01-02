@@ -3,3 +3,4 @@
 classes:
   frc_factor_graph::CameraCalibration:
   frc_factor_graph::CornersObservation:
+  frc_factor_graph::FloatingTag:
