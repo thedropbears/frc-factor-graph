@@ -9,6 +9,11 @@ requires = [
     "hatch-robotpy",
     "hatch-nativelib",
     "wpilib~=2027.1.0b1",
+    "robotpy-apriltag~=2027.1.0b1",
+    "robotpy-fields~=2027.1.0b1",
+    "robotpy-wpimath~=2027.1.0.b1",
+    "robotpy-native-fields~=2027.1.0b1",
+    "robotpy-native-wpimath~=2027.1.0.b1",
 ]
 
 
