@@ -4,7 +4,7 @@ requires = [
     "hatchling",
     "numpy",
     "hatch-vcs",
-    "semiwrap~=0.9.0",
+    "semiwrap~=0.10.1",
     "hatch-meson",
     "hatch-robotpy",
     "hatch-nativelib",
