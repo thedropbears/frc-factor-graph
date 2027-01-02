@@ -24,6 +24,7 @@ description = "GTSAM based factor graphs for FRC"
 license = "BSD-3-Clause"
 dependencies = [
     "wpilib>=2027.1.0b1,<2028",
+    "robotpy-fields>=2027.1.0b1,<2028",
 ]
 
 [[project.authors]]
@@ -72,12 +73,12 @@ enum_value = "CAPS_CASE"
 known_words = []
 
 [tool.semiwrap.extension_modules."frc_factor_graph._swerve_estimator"]
-name = "swerve_estimator"
+name = "frc_factor_graph._swerve_estimator"
 
 depends = [
     "wpilib",
     "wpimath",
-    "fields",
+    "robotpy-fields",
 ]
 
 includes = [
